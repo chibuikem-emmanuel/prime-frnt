@@ -3,25 +3,25 @@ import { Link } from "react-router-dom";
 import {
   Activity,
   ArrowDownToLine,
+  ArrowLeft,
   ArrowUpRight,
   Check,
   ChevronRight,
   CircleDollarSign,
-  FileText,
   Eye,
-  Pencil,
-  UserPlus,
-  UserRound,
-  Wallet,
+  FileText,
   LogOut,
   Menu,
+  Pencil,
   Plus,
   Search,
   Settings,
   Shield,
   Timer,
   TrendingUp,
-  Users,
+  UserPlus,
+  UserRound,
+  Wallet,
   X,
 } from "lucide-react";
 
@@ -1197,8 +1197,20 @@ function PaymentGatewaysPage({
   onUpdatePaymentGateway,
 }) {
   const [gatewayRows, setGatewayRows] = useState(paymentGateways);
-  const [editingId, setEditingId] = useState(null);
-  const [draft, setDraft] = useState({ name: "", status: "active" });
+  const [viewMode, setViewMode] = useState("list"); // "list" | "edit"
+  const [selectedGateway, setSelectedGateway] = useState(null);
+  const [procForm, setProcForm] = useState({
+    name: "",
+    status: "ON",
+    walletAddress: "",
+    instructions: "",
+    accountField: "Transaction ID / Batch ID",
+    minDeposit: "100.00",
+    maxDeposit: "100000.00",
+    minWithdraw: "10.00",
+    maxWithdraw: "50000.00",
+    withdrawAccountField: "Wallet Address",
+  });
   const [addFormOpen, setAddFormOpen] = useState(false);
   const [newGateway, setNewGateway] = useState({ name: "", status: "active" });
   const [saving, setSaving] = useState(false);
@@ -1223,25 +1235,36 @@ function PaymentGatewaysPage({
     );
   }
 
-  function toUiStatus(status) {
-    const upper = String(status || "ON").toUpperCase();
-    return upper === "OFF" || upper === "DISABLED" || upper === "INACTIVE" ? "disabled" : "active";
-  }
-
   function toApiStatus(status) {
-    const val = String(status || "active").toLowerCase();
-    return val === "disabled" || val === "off" || val === "inactive" ? "OFF" : "ON";
+    const val = String(status || "ON").toUpperCase();
+    return val === "OFF" || val === "DISABLED" || val === "INACTIVE" ? "OFF" : "ON";
   }
 
-  function beginEdit(gateway, index) {
-    setEditingId(getId(gateway, index));
-    setDraft({ name: getDisplayName(gateway), status: toUiStatus(gateway?.status) });
-    setNotice(null);
-  }
-
-  async function saveGateway(gateway, index) {
+  function openEditProcessing(gateway, index) {
     const gatewayId = getId(gateway, index);
-    const trimmedName = draft.name.trim();
+    setSelectedGateway({ ...gateway, _resolvedId: gatewayId });
+    setProcForm({
+      name: getDisplayName(gateway),
+      status: toApiStatus(gateway?.status),
+      walletAddress: gateway?.wallet_address || gateway?.walletAddress || "",
+      instructions: gateway?.instructions || "",
+      accountField: gateway?.accountField || gateway?.account_field || "Transaction ID / Batch ID",
+      minDeposit: gateway?.min_deposit ?? gateway?.minDeposit ?? "100.00",
+      maxDeposit: gateway?.max_deposit ?? gateway?.maxDeposit ?? "100000.00",
+      minWithdraw: gateway?.min_withdraw ?? gateway?.minWithdraw ?? "10.00",
+      maxWithdraw: gateway?.max_withdraw ?? gateway?.maxWithdraw ?? "50000.00",
+      withdrawAccountField:
+        gateway?.withdrawAccountField || gateway?.withdraw_account_field || "Wallet Address",
+    });
+    setNotice(null);
+    setViewMode("edit");
+  }
+
+  async function saveProcessing(event) {
+    event.preventDefault();
+    if (!selectedGateway) return;
+
+    const trimmedName = procForm.name.trim();
     if (!trimmedName) {
       setNotice({ type: "error", text: "Enter a coin or gateway name before saving." });
       return;
@@ -1256,21 +1279,57 @@ function PaymentGatewaysPage({
 
     try {
       setSaving(true);
-      const apiStatus = toApiStatus(draft.status);
-      const payload = { id: gatewayId, gatewayId, name: trimmedName, code: gateway?.code, status: apiStatus };
+      const gatewayId = selectedGateway._resolvedId ?? selectedGateway.id;
+      const apiStatus = toApiStatus(procForm.status);
+      const trimmedWallet = (procForm.walletAddress || "").trim();
+
+      const payload = {
+        id: gatewayId,
+        gatewayId,
+        name: trimmedName,
+        code: selectedGateway?.code,
+        status: apiStatus,
+        wallet_address: trimmedWallet,
+        walletAddress: trimmedWallet,
+        instructions: procForm.instructions,
+        account_field: procForm.accountField,
+        accountField: procForm.accountField,
+        min_deposit: procForm.minDeposit,
+        max_deposit: procForm.maxDeposit,
+        min_withdraw: procForm.minWithdraw,
+        max_withdraw: procForm.maxWithdraw,
+        withdraw_account_field: procForm.withdrawAccountField,
+        withdrawAccountField: procForm.withdrawAccountField,
+      };
+
       const result = await onUpdatePaymentGateway(gatewayId, payload);
       const saved = result?.gateway || result?.data?.gateway || result?.data || result;
+      const updatedWallet = String(saved?.wallet_address ?? trimmedWallet).trim();
+
       const merged = {
-        ...gateway,
+        ...selectedGateway,
         ...(saved && typeof saved === "object" ? saved : {}),
         name: trimmedName,
         status: apiStatus,
+        wallet_address: updatedWallet,
+        walletAddress: updatedWallet,
+        instructions: procForm.instructions,
+        accountField: procForm.accountField,
+        min_deposit: procForm.minDeposit,
+        max_deposit: procForm.maxDeposit,
+        min_withdraw: procForm.minWithdraw,
+        max_withdraw: procForm.maxWithdraw,
+        withdrawAccountField: procForm.withdrawAccountField,
       };
+
       setGatewayRows((rows) =>
-        rows.map((row, rowIndex) => (String(getId(row, rowIndex)) === String(gatewayId) ? merged : row))
+        rows.map((row, rowIndex) =>
+          String(getId(row, rowIndex)) === String(gatewayId) ? merged : row
+        )
       );
-      setEditingId(null);
-      setNotice({ type: "success", text: "Payment gateway updated." });
+      setViewMode("list");
+      setSelectedGateway(null);
+      setNotice({ type: "success", text: `Payment processing "${trimmedName}" updated.` });
     } catch (requestError) {
       setNotice({
         type: "error",
@@ -1313,7 +1372,8 @@ function PaymentGatewaysPage({
       };
       setGatewayRows((rows) => {
         const exists =
-          rowToAdd.id != null && rows.some((r, idx) => String(getId(r, idx)) === String(rowToAdd.id));
+          rowToAdd.id != null &&
+          rows.some((r, idx) => String(getId(r, idx)) === String(rowToAdd.id));
         return exists ? rows : [rowToAdd, ...rows];
       });
       setNewGateway({ name: "", status: "active" });
@@ -1327,6 +1387,192 @@ function PaymentGatewaysPage({
     } finally {
       setSaving(false);
     }
+  }
+
+  if (viewMode === "edit" && selectedGateway) {
+    return (
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700/60 pb-3">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-orange-300">
+              Payment Gateways
+            </p>
+            <h2 className="mt-0.5 text-base font-bold text-white">
+              Edit Processing &ldquo;{getDisplayName(selectedGateway) || procForm.name}&rdquo;
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode("list");
+              setSelectedGateway(null);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            <ArrowLeft size={14} /> Back
+          </button>
+        </div>
+
+        <Notice notice={notice} />
+
+        <form
+          onSubmit={saveProcessing}
+          className="space-y-5 rounded-lg border border-slate-700/60 bg-[#101827] p-4 sm:p-6"
+        >
+          <div className="grid gap-4 md:grid-cols-3 md:items-center">
+            <label className="text-xs font-bold text-slate-300 md:text-right">Processing:</label>
+            <input
+              type="text"
+              required
+              value={procForm.name}
+              onChange={(event) => setProcForm((current) => ({ ...current, name: event.target.value }))}
+              className="h-10 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-semibold text-white outline-none focus:border-orange-500 md:col-span-2"
+            />
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-3 md:items-center">
+            <label className="text-xs font-bold text-slate-300 md:text-right">Status:</label>
+            <select
+              value={procForm.status}
+              onChange={(event) => setProcForm((current) => ({ ...current, status: event.target.value }))}
+              className="h-10 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm text-slate-100 outline-none focus:border-orange-500 md:col-span-2"
+            >
+              <option value="ON">ON</option>
+              <option value="OFF">OFF</option>
+            </select>
+          </div>
+
+          <div className="space-y-4 border-t border-slate-700/60 pt-4">
+            <p className="text-xs font-bold uppercase tracking-wide text-orange-300">Deposit</p>
+
+            <div className="grid gap-4 md:grid-cols-3 md:items-center">
+              <label className="text-xs font-bold text-slate-300 md:text-right">Wallet Address:</label>
+              <input
+                type="text"
+                value={procForm.walletAddress}
+                onChange={(event) =>
+                  setProcForm((current) => ({ ...current, walletAddress: event.target.value }))
+                }
+                placeholder="Enter gateway wallet address"
+                className="h-10 rounded-md border border-slate-600 bg-[#0b1220] px-3 font-mono text-sm text-slate-100 outline-none focus:border-orange-500 md:col-span-2"
+              />
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-3 md:items-center">
+              <label className="text-xs font-bold text-slate-300 md:text-right">
+                User Transaction Fields:
+              </label>
+              <input
+                type="text"
+                value={procForm.accountField}
+                onChange={(event) =>
+                  setProcForm((current) => ({ ...current, accountField: event.target.value }))
+                }
+                className="h-10 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm text-slate-100 outline-none focus:border-orange-500 md:col-span-2"
+              />
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-3 md:items-center">
+              <label className="text-xs font-bold text-slate-300 md:text-right">
+                Deposit Limits ($):
+              </label>
+              <div className="flex flex-wrap items-center gap-3 md:col-span-2">
+                <span className="text-xs text-slate-400">Min ($):</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={procForm.minDeposit}
+                  onChange={(event) =>
+                    setProcForm((current) => ({ ...current, minDeposit: event.target.value }))
+                  }
+                  className="h-10 w-32 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm text-slate-100 outline-none focus:border-orange-500"
+                />
+                <span className="text-xs text-slate-400">Max ($):</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={procForm.maxDeposit}
+                  onChange={(event) =>
+                    setProcForm((current) => ({ ...current, maxDeposit: event.target.value }))
+                  }
+                  className="h-10 w-32 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm text-slate-100 outline-none focus:border-orange-500"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-4 border-t border-slate-700/60 pt-4">
+            <p className="text-xs font-bold uppercase tracking-wide text-orange-300">Withdraw</p>
+
+            <div className="grid gap-4 md:grid-cols-3 md:items-center">
+              <label className="text-xs font-bold text-slate-300 md:text-right">
+                Withdraw Limits ($):
+              </label>
+              <div className="flex flex-wrap items-center gap-3 md:col-span-2">
+                <span className="text-xs text-slate-400">Min ($):</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={procForm.minWithdraw}
+                  onChange={(event) =>
+                    setProcForm((current) => ({ ...current, minWithdraw: event.target.value }))
+                  }
+                  className="h-10 w-32 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm text-slate-100 outline-none focus:border-orange-500"
+                />
+                <span className="text-xs text-slate-400">Max ($):</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={procForm.maxWithdraw}
+                  onChange={(event) =>
+                    setProcForm((current) => ({ ...current, maxWithdraw: event.target.value }))
+                  }
+                  className="h-10 w-32 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm text-slate-100 outline-none focus:border-orange-500"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-3 md:items-center">
+              <label className="text-xs font-bold text-slate-300 md:text-right">
+                User Account Fields:
+              </label>
+              <input
+                type="text"
+                value={procForm.withdrawAccountField}
+                onChange={(event) =>
+                  setProcForm((current) => ({
+                    ...current,
+                    withdrawAccountField: event.target.value,
+                  }))
+                }
+                className="h-10 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm text-slate-100 outline-none focus:border-orange-500 md:col-span-2"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-3 border-t border-slate-700/60 pt-4">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                setViewMode("list");
+                setSelectedGateway(null);
+              }}
+              className="rounded-md border border-slate-600 px-5 py-2.5 text-xs font-bold uppercase text-slate-200 hover:bg-slate-800"
+            >
+              Return
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-md bg-emerald-600 px-6 py-2.5 text-xs font-bold uppercase text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {saving ? "Updating…" : "Update"}
+            </button>
+          </div>
+        </form>
+      </section>
+    );
   }
 
   return (
@@ -1345,77 +1591,39 @@ function PaymentGatewaysPage({
           {
             key: "name",
             label: "Name of coins",
-            render: (row, rowIndex) => {
-              const isEditing = String(getId(row, rowIndex)) === String(editingId);
-              const displayName = getDisplayName(row);
-              return isEditing ? (
-                <input
-                  value={draft.name}
-                  onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
-                  autoFocus
-                  aria-label="Payment gateway name"
-                  className="h-10 w-full min-w-48 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm text-slate-100 outline-none focus:border-emerald-500"
-                  placeholder="Bitcoin, USDT, ETH…"
-                />
-              ) : (
-                <span className="font-semibold text-white">{displayName || "—"}</span>
-              );
-            },
+            render: (row) => (
+              <span className="font-semibold text-white">{getDisplayName(row) || "—"}</span>
+            ),
+          },
+          {
+            key: "wallet",
+            label: "Wallet address",
+            render: (row) => (
+              <span
+                className="inline-block max-w-44 truncate font-mono text-xs text-slate-300"
+                title={row.wallet_address || row.walletAddress || ""}
+              >
+                {row.wallet_address || row.walletAddress || "Not set"}
+              </span>
+            ),
           },
           {
             key: "status",
             label: "Status",
-            render: (row, rowIndex) => {
-              const isEditing = String(getId(row, rowIndex)) === String(editingId);
-              return isEditing ? (
-                <select
-                  value={draft.status}
-                  onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))}
-                  aria-label="Payment gateway status"
-                  className="h-10 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm text-slate-100 outline-none focus:border-emerald-500"
-                >
-                  <option value="active">Active</option>
-                  <option value="disabled">Disabled</option>
-                </select>
-              ) : (
-                <StatusPill status={row.status || "ON"} />
-              );
-            },
+            render: (row) => <StatusPill status={row.status || "ON"} />,
           },
           {
             key: "actions",
             label: "Actions",
-            render: (row, rowIndex) => {
-              const isEditing = String(getId(row, rowIndex)) === String(editingId);
-              return isEditing ? (
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => saveGateway(row, rowIndex)}
-                    className="text-xs font-bold text-emerald-300 hover:text-emerald-200 disabled:opacity-50"
-                  >
-                    {saving ? "Saving…" : "Save"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => setEditingId(null)}
-                    className="text-xs font-semibold text-slate-400 hover:text-white"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => beginEdit(row, rowIndex)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-300 hover:text-blue-200"
-                >
-                  <Pencil size={14} /> Edit
-                </button>
-              );
-            },
+            render: (row, rowIndex) => (
+              <button
+                type="button"
+                onClick={() => openEditProcessing(row, rowIndex)}
+                className="inline-flex items-center gap-1 rounded-md bg-cyan-600/20 px-3 py-1.5 text-xs font-bold uppercase text-cyan-200 ring-1 ring-cyan-500/30 hover:bg-cyan-600/30"
+              >
+                <Pencil size={13} /> Edit
+              </button>
+            ),
           },
         ]}
       />
