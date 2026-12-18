@@ -21,6 +21,7 @@ import {
   TrendingUp,
   UserPlus,
   UserRound,
+  Users,
   Wallet,
   X,
 } from "lucide-react";
@@ -1197,7 +1198,7 @@ function PaymentGatewaysPage({
   onUpdatePaymentGateway,
 }) {
   const [gatewayRows, setGatewayRows] = useState(paymentGateways);
-  const [viewMode, setViewMode] = useState("list"); // "list" | "edit"
+  const [viewMode, setViewMode] = useState("list");
   const [selectedGateway, setSelectedGateway] = useState(null);
   const [procForm, setProcForm] = useState({
     name: "",
