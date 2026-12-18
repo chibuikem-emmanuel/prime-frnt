@@ -2110,7 +2110,7 @@ function AdminDashboard({
   const activeItem = sectionItems.find((item) => item.id === activeSection) || sectionItems[0];
 
   const brandName =
-    settings?.platformName && !/grove/i.test(settings.platformName)
+    settings?.platformName && !/growth/i.test(settings.platformName)
       ? settings.platformName
       : "GROWTH ASSETS LIMITED";
 
