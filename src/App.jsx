@@ -39,7 +39,6 @@ import {
   loadAdminAnalytics,
   logoutUser,
   parseResponseBody,
-  submitDepositTransactionHash,
   submitUserDeposit,
   submitUserWithdrawal,
   updateUserProfile,
@@ -236,12 +235,6 @@ function App() {
     return match;
   }
 
-  async function onUserSubmitDepositHash({ depositId, transactionHash }) {
-    const result = await submitDepositTransactionHash({ depositId, transactionHash });
-    await refreshUserArea();
-    return result;
-  }
-
   async function onUserWithdraw(payload) {
     const result = await submitUserWithdrawal(payload);
     await refreshUserArea();
@@ -405,7 +398,7 @@ function App() {
     referrals: referralsList,
     onDeposit: onUserDeposit,
     onGetDeposit: onUserGetDeposit,
-    onSubmitDepositHash: onUserSubmitDepositHash,
+    onSubmitDepositHash: undefined,
     onWithdraw: onUserWithdraw,
     onUpdate: onUserProfileUpdate,
     onLogout: handleLogout,

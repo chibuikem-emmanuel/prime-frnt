@@ -1,4 +1,8 @@
-const RAW_BASE = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+const RAW_ENV = String(import.meta.env.VITE_API_URL || "").trim();
+const SANITIZED_ENV = RAW_ENV.replace(/^\[+|\]+$/g, "").replace(/^["']|["']$/g, "");
+const RAW_BASE = /^https?:\/\//i.test(SANITIZED_ENV)
+  ? SANITIZED_ENV
+  : "http://127.0.0.1:8000";
 const CLEAN_BASE = RAW_BASE.replace(/\/+$/, "");
 
 export const API_BASE = CLEAN_BASE.endsWith("/api")
@@ -7,7 +11,6 @@ export const API_BASE = CLEAN_BASE.endsWith("/api")
 
 const ACCESS_KEY = "access_token";
 const REFRESH_KEY = "refresh_token";
-
 // ============================================================================
 // 1. TOKEN & RESPONSE UTILITIES
 // ============================================================================
@@ -160,7 +163,7 @@ async function refreshAccessToken() {
   if (!refresh) return null;
 
   try {
-    const res = await fetch(`${API_BASE}/accounts/token/refresh/`, {
+    const res = await fetch(buildUrl("/accounts/token/refresh/"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refresh }),
@@ -224,7 +227,7 @@ export const authApi = {
   async login(credentials) {
     const email = String(credentials.email || credentials.username || "").trim();
 
-    const res = await fetch(`${API_BASE}/accounts/login/`, {
+    const res = await fetch(buildUrl("/accounts/login/"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -250,7 +253,7 @@ export const authApi = {
   },
 
   async register(payload) {
-    const res = await fetch(`${API_BASE}/accounts/register/`, {
+    const res = await fetch(buildUrl("/accounts/register/"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -357,19 +360,10 @@ export const userInvestmentsApi = {
     return normalizeListResponse(data);
   },
 
-  async submitDepositHash({ depositId, transactionHash }) {
-    const res = await apiRequest(
-      `/investments/user/deposits/${encodeURIComponent(depositId)}/hash/`,
-      {
-        method: "POST",
-        body: JSON.stringify({ transaction_hash: transactionHash }),
-      }
+  async submitDepositHash() {
+    throw new Error(
+      "Transaction hash submission is handled when creating the deposit."
     );
-    const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to save transaction hash."));
-    }
-    return data;
   },
 
   async investInPlan({ planId, plan, amount, paymentMethod }) {
@@ -395,9 +389,10 @@ export const userInvestmentsApi = {
     amount,
     transactionId,
   }) {
-    const reference =
-      transactionId ||
-      `DEP-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    const cleanHash = String(transactionId || "").trim();
+    if (!cleanHash) {
+      throw new Error("Please enter your transaction hash.");
+    }
 
     const res = await apiRequest("/investments/deposit/", {
       method: "POST",
@@ -406,7 +401,7 @@ export const userInvestmentsApi = {
         plan_id: planId || null,
         gateway_id: paymentGatewayId || null,
         amount,
-        transaction_id: reference,
+        transaction_id: cleanHash,
       }),
     });
 
@@ -415,12 +410,14 @@ export const userInvestmentsApi = {
       throw new Error(extractErrorMessage(data, "Deposit request failed."));
     }
 
-    const resolvedId = data.deposit_id ?? data.id ?? data.deposit?.id ?? reference;
+    const resolvedId = data.deposit_id ?? data.id ?? data.deposit?.id;
     return {
       ...data,
       id: resolvedId,
       depositId: resolvedId,
-      reference: data.transaction_id || reference,
+      reference: data.transaction_id || cleanHash,
+      transaction_id: data.transaction_id || cleanHash,
+      transactionHash: cleanHash,
     };
   },
 

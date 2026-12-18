@@ -393,6 +393,7 @@ function DepositPage({
   const [planId, setPlanId] = useState("");
   const [method, setMethod] = useState(paymentMethods[0]?.name || "");
   const [amount, setAmount] = useState("");
+  const [transactionHash, setTransactionHash] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const selectedMethod = paymentMethods.find((item) => item.name === method);
@@ -406,6 +407,11 @@ function DepositPage({
   async function submit(event) {
     event.preventDefault();
     setFeedback(null);
+    const cleanHash = transactionHash.trim();
+    if (!cleanHash) {
+      setFeedback({ type: "error", text: "Enter the transaction hash from your wallet." });
+      return;
+    }
     if (!onDeposit) {
       setFeedback({
         type: "error",
@@ -420,6 +426,7 @@ function DepositPage({
         paymentMethod: method,
         paymentGatewayId: selectedMethod?.id,
         amount: Number(amount),
+        transactionId: cleanHash,
       });
       const deposit =
         result?.deposit ||
@@ -447,6 +454,8 @@ function DepositPage({
         planName: deposit.planName || deposit.plan_name || selectedPlan?.name,
         amount: deposit.amount ?? Number(amount),
         currency: deposit.currency || currency,
+        transaction_id: deposit.transaction_id || cleanHash,
+        transactionHash: cleanHash,
       };
       navigate(`/deposit/confirm/${encodeURIComponent(depositId)}`, {
         state: { deposit: depositDetails },
@@ -534,13 +543,25 @@ function DepositPage({
               className="mt-2 h-11 w-full rounded-md border border-slate-600 bg-[#101827] px-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500"
             />
           </label>
+          <label className="block text-sm text-slate-400">
+            Transaction Hash:
+            <input
+              type="text"
+              name="transactionHash"
+              value={transactionHash}
+              onChange={(event) => setTransactionHash(event.target.value)}
+              placeholder="Paste your wallet transaction hash"
+              required
+              className="mt-2 h-11 w-full rounded-md border border-slate-600 bg-[#101827] px-3 font-mono text-sm text-white outline-none placeholder:font-sans placeholder:text-slate-500 focus:border-emerald-500"
+            />
+          </label>
           <Feedback message={feedback} />
           <button
             type="submit"
             disabled={submitting || plans.length === 0 || paymentMethods.length === 0}
             className="inline-flex min-h-11 items-center justify-center rounded-md bg-emerald-600 px-5 text-sm font-bold uppercase text-slate-950 transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {submitting ? "Preparing…" : "Continue to payment details"}
+            {submitting ? "Submitting…" : "Continue to payment details"}
           </button>
         </form>
       </section>
@@ -591,7 +612,9 @@ function DepositConfirmationPage({
           result?.data ||
           result;
         setDeposit(loaded || null);
-        setTransactionHash(loaded?.transactionHash || loaded?.txHash || "");
+        setTransactionHash(
+          loaded?.transactionHash || loaded?.txHash || loaded?.transaction_id || ""
+        );
       })
       .catch((error) => {
         if (active) {
@@ -628,13 +651,14 @@ function DepositConfirmationPage({
     gateway?.depositAddress ||
     "";
   const network = deposit?.network || gateway?.network || gateway?.chain || "";
-  const status = String(deposit?.status || "Awaiting transaction hash");
-  const normalizedStatus = status.toLowerCase().replace(/[\s-]+/g, "_");
-  const hashAlreadySubmitted =
-    Boolean(deposit?.transactionHash || deposit?.txHash) ||
-    ["pending_review", "under_review", "awaiting_approval", "approved", "completed"].includes(
-      normalizedStatus
-    );
+  const status = String(deposit?.status || "Pending review");
+  const recordedHash =
+    deposit?.transactionHash ||
+    deposit?.txHash ||
+    deposit?.transaction_id ||
+    deposit?.reference ||
+    "";
+  const hashAlreadySubmitted = Boolean(recordedHash) || !onSubmitDepositHash;
 
   async function copyAddress() {
     if (!address || !navigator.clipboard) return;
@@ -659,8 +683,8 @@ function DepositConfirmationPage({
     }
     if (!onSubmitDepositHash) {
       setFeedback({
-        type: "error",
-        text: "Connect onSubmitDepositHash to your deposit service before submitting a hash.",
+        type: "success",
+        text: "Transaction hash was already recorded when your deposit was created.",
       });
       return;
     }
@@ -726,7 +750,7 @@ function DepositConfirmationPage({
                 </p>
                 <h2 className="mt-2 text-xl font-bold text-white">Complete your payment</h2>
                 <p className="mt-1 text-sm leading-6 text-slate-400">
-                  Send the exact amount using the payment details below, then submit the transaction hash. Your deposit will remain pending until an administrator reviews it.
+                  Send the exact amount using the payment details below. Your deposit will remain pending until an administrator reviews it.
                 </p>
               </div>
               <span className="inline-flex w-fit rounded-full bg-amber-500/10 px-3 py-1.5 text-xs font-semibold uppercase text-amber-300">
@@ -736,7 +760,7 @@ function DepositConfirmationPage({
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                ["Reference", deposit.reference || deposit.transaction_id || deposit.id || depositId],
+                ["Reference / Hash", recordedHash || deposit.id || depositId],
                 ["Investment plan", deposit.planName || deposit.plan_name || deposit.plan?.name || "—"],
                 ["Payment method", paymentMethodName],
                 ["Amount", money(deposit.amount, deposit.currency || currency)],
@@ -794,7 +818,7 @@ function DepositConfirmationPage({
                   Transaction hash submitted
                 </p>
                 <p className="mt-2 break-all font-mono text-sm text-white">
-                  {deposit.transactionHash || deposit.txHash || "Hash received"}
+                  {recordedHash || "Hash received"}
                 </p>
                 <p className="mt-3 text-sm text-amber-300">
                   Awaiting administrator review. The dashboard will update when the request is reviewed.
