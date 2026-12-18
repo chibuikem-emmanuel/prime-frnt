@@ -1,0 +1,1366 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  Activity,
+  ArrowDownToLine,
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  CircleDollarSign,
+  FileText,
+  Eye,
+  Pencil,
+  UserPlus,
+  Wallet,
+  LogOut,
+  Menu,
+  Plus,
+  Search,
+  Settings,
+  Shield,
+  Timer,
+  TrendingUp,
+  Users,
+  X,
+} from "lucide-react";
+
+const sectionItems = [
+  { id: "overview", label: "System Overview", icon: Activity },
+  { id: "programs", label: "Investment Programs", icon: TrendingUp },
+  { id: "expiring", label: "Expiring Deposits", icon: Timer },
+  { id: "pending-deposits", label: "Pending Deposits", icon: ArrowDownToLine },
+  { id: "users", label: "Registered Users", icon: Users },
+  { id: "kyc", label: "User KYC", icon: FileText },
+  { id: "blacklist", label: "Accounts Blacklist", icon: Shield },
+  { id: "withdrawals", label: "Withdrawal Requests", icon: ArrowUpRight },
+  { id: "processing", label: "Payment Gateways", icon: Wallet },
+  { id: "settings", label: "System Settings", icon: Settings },
+];
+
+const money = (value, currency) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(value) || 0);
+
+const EMPTY_GATEWAYS = [];
+
+function StatusPill({ status }) {
+  const value = String(status || "Pending");
+  const lower = value.toLowerCase();
+  const tone =
+    lower === "approved" ||
+    lower === "completed" ||
+    lower === "active" ||
+    lower === "on"
+      ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/20"
+      : lower === "rejected" ||
+          lower === "blocked" ||
+          lower === "failed" ||
+          lower === "suspended" ||
+          lower === "off"
+        ? "bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/20"
+        : lower === "disabled"
+          ? "bg-slate-700 text-slate-200"
+          : "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/20";
+
+  return (
+    <span className={"inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase " + tone}>
+      {value}
+    </span>
+  );
+}
+
+function AdminTable({ columns, rows, emptyMessage }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[700px] border-collapse text-left text-sm">
+        <thead>
+          <tr className="border-b border-slate-700 text-[10px] uppercase tracking-wide text-slate-400">
+            {columns.map((column) => (
+              <th key={column.key} className="px-3 py-3 font-semibold">
+                {column.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={columns.length} className="px-3 py-10 text-center text-sm text-slate-400">
+                {emptyMessage}
+              </td>
+            </tr>
+          ) : (
+            rows.map((row, index) => (
+              <tr
+                key={row.id || row.reference || index}
+                className="border-b border-slate-700/60 text-slate-200 last:border-b-0 hover:bg-slate-800/60"
+              >
+                {columns.map((column) => (
+                  <td key={column.key} className="px-3 py-3.5 align-middle">
+                    {column.render ? column.render(row, index) : row[column.key] || "—"}
+                  </td>
+                ))}
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SummaryCard({ label, value, tone = "slate" }) {
+  const tones = {
+    emerald: "text-emerald-300",
+    blue: "text-blue-200",
+    orange: "text-orange-300",
+    rose: "text-rose-300",
+  };
+  return (
+    <div className="rounded-md border border-slate-700/50 bg-[#151f32] p-4 shadow-sm">
+      <p className="text-[11px] font-semibold uppercase text-slate-400">{label}</p>
+      <p className={"mt-2 text-xl font-bold " + (tones[tone] || "text-slate-100")}>{value}</p>
+    </div>
+  );
+}
+
+function Notice({ notice }) {
+  if (!notice) return null;
+  return (
+    <div
+      role="status"
+      className={
+        "mb-4 rounded-md border px-4 py-3 text-sm " +
+        (notice.type === "success"
+          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+          : "border-rose-500/30 bg-rose-500/10 text-rose-200")
+      }
+    >
+      {notice.text}
+    </div>
+  );
+}
+
+const fieldClass =
+  "mt-1.5 h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-normal text-slate-100 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20";
+
+function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
+  const [values, setValues] = useState(() => {
+    const user = dialog.user || {};
+    return {
+      fullName: user.fullName || user.full_name || "",
+      username: user.username || "",
+      email: user.email || "",
+      country: user.country || "",
+      status: user.status || "active",
+      amount: "",
+      reason: "",
+    };
+  });
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const titles = {
+    create: "Create user account",
+    edit: "Edit user account",
+    funds: "Add funds to account",
+    penalty: "Apply account penalty",
+  };
+  const handlerNames = {
+    create: "onCreateUser",
+    edit: "onUpdateUser",
+    funds: "onAddUserFunds",
+    penalty: "onApplyUserPenalty",
+  };
+
+  function updateField(event) {
+    setValues((current) => ({ ...current, [event.target.name]: event.target.value }));
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+    if (["funds", "penalty"].includes(dialog.mode) && !confirming) {
+      setConfirming(true);
+      return;
+    }
+
+    const handler = handlers[handlerNames[dialog.mode]];
+    if (!handler) {
+      setError(`Connect ${handlerNames[dialog.mode]} to your admin API before saving.`);
+      return;
+    }
+
+    let payload;
+    if (dialog.mode === "create") {
+      payload = {
+        fullName: values.fullName.trim(),
+        username: values.username.trim(),
+        email: values.email.trim(),
+        country: values.country.trim(),
+        status: values.status,
+      };
+    } else if (dialog.mode === "edit") {
+      payload = {
+        userId: dialog.user.id,
+        fullName: values.fullName.trim(),
+        username: values.username.trim(),
+        email: values.email.trim(),
+        country: values.country.trim(),
+      };
+    } else {
+      payload = {
+        userId: dialog.user.id,
+        amount: Number(values.amount),
+        reason: values.reason.trim(),
+      };
+    }
+
+    try {
+      setBusy(true);
+      const result = await handler(payload);
+      onSuccess(
+        dialog.mode === "create"
+          ? "User account created."
+          : dialog.mode === "edit"
+            ? "User account updated."
+            : dialog.mode === "funds"
+              ? "Funds adjustment submitted successfully."
+              : "Penalty submitted successfully.",
+        { mode: dialog.mode, payload, result }
+      );
+    } catch (requestError) {
+      setError(requestError?.message || "The request could not be completed. Check the server response and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const isFinancialAction = dialog.mode === "funds" || dialog.mode === "penalty";
+
+  return (
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 p-4" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="user-dialog-title" className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-xl border border-slate-700/50 bg-[#151f32] p-5 shadow-2xl sm:p-7">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-orange-300">User management</p>
+            <h2 id="user-dialog-title" className="mt-1 text-xl font-bold text-white">{titles[dialog.mode]}</h2>
+            {dialog.user && <p className="mt-1 text-sm text-slate-400">{dialog.user.username || dialog.user.email || `User ${dialog.user.id}`}</p>}
+          </div>
+          <button type="button" onClick={onClose} disabled={busy} aria-label="Close dialog" className="rounded-md p-2 text-slate-400 hover:bg-slate-800"><X size={18} /></button>
+        </div>
+
+        <form onSubmit={submit} className="mt-6 space-y-4">
+          {(dialog.mode === "create" || dialog.mode === "edit") && (
+            <>
+              <label className="block text-xs font-semibold text-slate-300">Full name<input name="fullName" value={values.fullName} onChange={updateField} required autoComplete="name" className={fieldClass} /></label>
+              <label className="block text-xs font-semibold text-slate-300">Username<input name="username" value={values.username} onChange={updateField} required autoComplete="username" className={fieldClass} /></label>
+              <label className="block text-xs font-semibold text-slate-300">Email address<input name="email" type="email" value={values.email} onChange={updateField} required autoComplete="email" className={fieldClass} /></label>
+              <label className="block text-xs font-semibold text-slate-300">Country<input name="country" value={values.country} onChange={updateField} autoComplete="country-name" className={fieldClass} /></label>
+              {dialog.mode === "create" && (
+                <>
+                  <label className="block text-xs font-semibold text-slate-300">Initial account status<select name="status" value={values.status} onChange={updateField} className={fieldClass}><option value="active">Active</option><option value="disabled">Disabled</option><option value="suspended">Suspended</option></select></label>
+                  <p className="rounded-md bg-blue-500/10 px-3 py-2 text-xs leading-5 text-blue-200">For security, create credentials or send an account invitation through your server. This form does not collect or store a user's password.</p>
+                </>
+              )}
+            </>
+          )}
+
+          {isFinancialAction && !confirming && (
+            <>
+              <label className="block text-xs font-semibold text-slate-300">Amount<input name="amount" type="number" min="0.01" step="0.01" value={values.amount} onChange={updateField} required className={fieldClass} /></label>
+              <label className="block text-xs font-semibold text-slate-300">Reason / audit note<textarea name="reason" value={values.reason} onChange={updateField} required minLength="5" rows="3" className="mt-1.5 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 py-2 text-sm font-normal text-slate-100 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20" placeholder="Explain why this adjustment is being made" /></label>
+              <p className="rounded-md bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-200">This action changes a financial record. Verify the amount and reason before confirming.</p>
+            </>
+          )}
+
+          {isFinancialAction && confirming && (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-100">
+              <p className="font-bold">Confirm this financial adjustment</p>
+              <p className="mt-2">{dialog.mode === "funds" ? "Add" : "Apply a penalty of"} <strong>{values.amount || "0"} {dialog.currency || "USD"}</strong> to <strong>{dialog.user.username || dialog.user.email}</strong>.</p>
+              <p className="mt-1 break-words text-xs">Reason: {values.reason || "—"}</p>
+              <button type="button" onClick={() => setConfirming(false)} className="mt-3 text-xs font-bold underline">Go back and review</button>
+            </div>
+          )}
+
+          {error && <p role="alert" className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">{error}</p>}
+          <div className="flex flex-wrap justify-end gap-3 pt-2">
+            <button type="button" onClick={onClose} disabled={busy} className="rounded-md border border-slate-600 px-4 py-2.5 text-xs font-bold uppercase text-slate-200 hover:bg-slate-800">Cancel</button>
+            <button type="submit" disabled={busy} className="rounded-md bg-orange-600 px-4 py-2.5 text-xs font-bold uppercase text-white hover:bg-orange-700 disabled:opacity-60">
+              {busy ? "Saving…" : isFinancialAction && !confirming ? "Review adjustment" : isFinancialAction ? "Confirm adjustment" : dialog.mode === "create" ? "Create account" : "Save changes"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function SystemOverview({ overview, currency }) {
+  return (
+    <section>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700/50 pb-4">
+        <h2 className="text-base font-bold uppercase text-slate-100">Information Summary</h2>
+        <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
+          Account data from your server
+        </span>
+      </div>
+
+      <div className="mt-5 flex flex-wrap gap-2">
+        <span className="rounded-md bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-300">
+          Users: {Number(overview.users ?? overview.totalUsers) || 0}
+        </span>
+        <span className="rounded-md bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300">
+          Active Users: {Number(overview.activeUsers ?? overview.totalUsers) || 0}
+        </span>
+        <span className="rounded-md bg-orange-500/15 px-3 py-1.5 text-xs font-bold text-orange-300">
+          Investment Packages: {Number(overview.programs ?? overview.totalPlans) || 0}
+        </span>
+      </div>
+
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 2xl:grid-cols-4">
+        <SummaryCard label="Total system deposits" value={money(overview.totalDeposits ?? overview.totalApprovedDeposits, currency)} tone="emerald" />
+        <SummaryCard label="Net platform volume" value={money(overview.netPlatformVolume, currency)} tone="blue" />
+        <SummaryCard
+          label="Pending deposits"
+          value={(Number(overview.pendingDepositCount) || 0) + " (" + money(overview.pendingDepositAmount, currency) + ")"}
+          tone="orange"
+        />
+        <SummaryCard label="Total withdrawals" value={money(overview.totalWithdrawals, currency)} tone="rose" />
+      </div>
+    </section>
+  );
+}
+
+function ProgramsPage({ programs, onCreateProgram, runAction }) {
+  const [formOpen, setFormOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState(null);
+
+  function getMin(row) {
+    return row?.min_deposit ?? row?.min_amount ?? row?.minimumAmount ?? null;
+  }
+
+  function getMax(row) {
+    return row?.max_deposit ?? row?.max_amount ?? row?.maximumAmount ?? null;
+  }
+
+  function getDays(row) {
+    return row?.duration_days ?? row?.termDays ?? "—";
+  }
+
+  function getDailyProfit(row) {
+    return row?.daily_profit ?? row?.profit_percent ?? row?.dailyProfit ?? "—";
+  }
+
+  function isRowActive(row) {
+    if (typeof row?.is_active === "boolean") return row.is_active;
+    return !["inactive", "disabled", "false"].includes(String(row?.status || "Active").toLowerCase());
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    setNotice(null);
+    if (!onCreateProgram) {
+      setNotice({ type: "error", text: "Connect onCreateProgram to your admin API to save a program." });
+      return;
+    }
+
+    const form = event.currentTarget;
+    const raw = Object.fromEntries(new FormData(form).entries());
+    const minVal = Number(raw.min_deposit ?? 100);
+    const maxVal = raw.max_deposit !== "" && raw.max_deposit != null ? Number(raw.max_deposit) : 10000;
+    const daysVal = Number(raw.duration_days ?? 3);
+    const profitVal = Number(raw.daily_profit ?? 4);
+
+    const program = {
+      name: String(raw.name || "").trim(),
+      min_deposit: minVal,
+      max_deposit: maxVal,
+      daily_profit: profitVal,
+      duration_days: daysVal,
+      is_active: true,
+      minimumAmount: minVal,
+      maximumAmount: maxVal,
+      termDays: daysVal,
+      description: raw.description || "",
+    };
+
+    try {
+      setSaving(true);
+      await onCreateProgram(program);
+      form.reset();
+      setFormOpen(false);
+      setNotice({ type: "success", text: "Investment program saved." });
+    } catch (err) {
+      setNotice({ type: "error", text: err?.message || "The program could not be saved." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold uppercase text-slate-100">Investment Programs</h2>
+          <p className="mt-1 text-sm text-slate-400">Manage the programs shown to clients.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setFormOpen((open) => !open)}
+          className="inline-flex items-center gap-2 rounded-md bg-orange-600 px-4 py-2.5 text-xs font-bold uppercase text-white hover:bg-orange-700"
+        >
+          <Plus size={16} /> {formOpen ? "Close form" : "Add program"}
+        </button>
+      </div>
+      <Notice notice={notice} />
+
+      {formOpen && (
+        <form onSubmit={submit} className="mb-6 grid gap-4 rounded-md border border-slate-700/50 bg-[#101827] p-4 md:grid-cols-2">
+          <label className="text-xs font-semibold text-slate-300">
+            Program name
+            <input name="name" required className="mt-1.5 h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-normal text-slate-100 outline-none focus:border-orange-500" />
+          </label>
+          <label className="text-xs font-semibold text-slate-300">
+            Daily profit (%)
+            <input name="daily_profit" type="number" min="0" step="0.01" defaultValue="4.00" required className="mt-1.5 h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-normal text-slate-100 outline-none focus:border-orange-500" />
+          </label>
+          <label className="text-xs font-semibold text-slate-300">
+            Minimum deposit
+            <input name="min_deposit" type="number" min="0" step="0.01" defaultValue="100.00" required className="mt-1.5 h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-normal text-slate-100 outline-none focus:border-orange-500" />
+          </label>
+          <label className="text-xs font-semibold text-slate-300">
+            Maximum deposit
+            <input name="max_deposit" type="number" min="0" step="0.01" defaultValue="10000.00" className="mt-1.5 h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-normal text-slate-100 outline-none focus:border-orange-500" />
+          </label>
+          <label className="text-xs font-semibold text-slate-300">
+            Duration (days)
+            <input name="duration_days" type="number" min="1" step="1" defaultValue="3" required className="mt-1.5 h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-normal text-slate-100 outline-none focus:border-orange-500" />
+          </label>
+          <label className="text-xs font-semibold text-slate-300">
+            Description (optional)
+            <input name="description" className="mt-1.5 h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-normal text-slate-100 outline-none focus:border-orange-500" />
+          </label>
+          <button type="submit" disabled={saving} className="w-fit rounded-md bg-orange-600 px-4 py-2.5 text-xs font-bold uppercase text-white hover:bg-orange-700 disabled:opacity-60">
+            {saving ? "Saving…" : "Save program"}
+          </button>
+        </form>
+      )}
+
+      <AdminTable
+        rows={programs}
+        emptyMessage="No investment programs are available."
+        columns={[
+          { key: "name", label: "Program" },
+          {
+            key: "daily_profit",
+            label: "Daily Profit (%)",
+            render: (row) => {
+              const val = getDailyProfit(row);
+              return val === "—" ? "—" : `${val}%`;
+            },
+          },
+          { key: "min_deposit", label: "Minimum", render: (row) => (getMin(row) == null ? "—" : getMin(row)) },
+          { key: "max_deposit", label: "Maximum", render: (row) => (getMax(row) == null ? "No limit set" : getMax(row)) },
+          { key: "duration_days", label: "Duration (days)", render: (row) => getDays(row) },
+          { key: "status", label: "Status", render: (row) => <StatusPill status={isRowActive(row) ? "Active" : "Inactive"} /> },
+          {
+            key: "actions",
+            label: "Action",
+            render: (row) => {
+              const active = isRowActive(row);
+              return (
+                <button
+                  type="button"
+                  onClick={() =>
+                    runAction(
+                      "Change program status",
+                      "Update the status of " + (row.name || "this program") + "?",
+                      "program",
+                      row.id,
+                      active ? "inactive" : "active"
+                    )
+                  }
+                  className="text-xs font-semibold text-orange-300 hover:text-orange-200"
+                >
+                  {active ? "Deactivate" : "Activate"}
+                </button>
+              );
+            },
+          },
+        ]}
+      />
+    </section>
+  );
+}
+
+function ExpiringDepositsPage({ deposits, currency }) {
+  return (
+    <section>
+      <div className="mb-5">
+        <h2 className="text-base font-bold uppercase text-slate-100">Expiring Deposits</h2>
+        <p className="mt-1 text-sm text-slate-400">Review deposits nearing their scheduled end date.</p>
+      </div>
+      <AdminTable
+        rows={deposits}
+        emptyMessage="No deposits are approaching expiration."
+        columns={[
+          { key: "user", label: "User", render: (row) => row.username || row.userName || "—" },
+          { key: "program", label: "Program", render: (row) => row.program_name || row.programName || row.program || "—" },
+          { key: "amount", label: "Amount", render: (row) => money(row.amount, currency) },
+          { key: "expiresAt", label: "Expires", render: (row) => row.expires_at || row.expiresAt || "—" },
+          { key: "status", label: "Status", render: (row) => <StatusPill status={row.status} /> },
+        ]}
+      />
+    </section>
+  );
+}
+
+function PendingDepositsPage({ deposits, currency, runAction }) {
+  return (
+    <section>
+      <div className="mb-5">
+        <h2 className="text-base font-bold uppercase text-slate-100">Pending Deposits</h2>
+        <p className="mt-1 text-sm text-slate-400">Review deposit requests before updating their status.</p>
+      </div>
+      <AdminTable
+        rows={deposits}
+        emptyMessage="There are no pending deposit requests."
+        columns={[
+          { key: "user", label: "User", render: (row) => row.username || row.userName || "—" },
+          { key: "reference", label: "Reference", render: (row) => row.transaction_id || row.reference || row.id || "—" },
+          { key: "method", label: "Payment method", render: (row) => row.gateway || row.method || "—" },
+          { key: "amount", label: "Amount", render: (row) => money(row.amount, currency) },
+          { key: "createdAt", label: "Submitted", render: (row) => row.created_at || row.createdAt || "—" },
+          {
+            key: "actions",
+            label: "Review",
+            render: (row) => (
+              <div className="flex items-center gap-3">
+                <button type="button" onClick={() => runAction("Approve deposit", "Approve deposit " + (row.reference || row.id) + "?", "deposit", row.id, "approved")} className="text-xs font-bold text-emerald-300 hover:text-emerald-200">Approve</button>
+                <button type="button" onClick={() => runAction("Reject deposit", "Reject deposit " + (row.reference || row.id) + "?", "deposit", row.id, "rejected")} className="text-xs font-bold text-rose-300 hover:text-rose-200">Reject</button>
+              </div>
+            ),
+          },
+        ]}
+      />
+    </section>
+  );
+}
+
+function UsersPage({ users, search, setSearch, runAction, onOpenUserDialog, onUpdateUser, currency }) {
+  const filtered = users.filter((user) => {
+    const text = [user.username, user.fullName || user.full_name, user.email, user.status].filter(Boolean).join(" ").toLowerCase();
+    return text.includes(search.toLowerCase());
+  });
+
+  return (
+    <section>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold uppercase text-slate-100">Registered Users</h2>
+          <p className="mt-1 text-sm text-slate-400">Search registered accounts and review their status.</p>
+        </div>
+        <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
+          <label className="relative block">
+            <span className="sr-only">Search users</span>
+            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search users" className="h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] pl-9 pr-3 text-sm outline-none focus:border-orange-500 sm:w-64" />
+          </label>
+          <button type="button" onClick={() => onOpenUserDialog({ mode: "create" })} className="inline-flex items-center justify-center gap-2 rounded-md bg-orange-600 px-4 py-2.5 text-xs font-bold uppercase text-white hover:bg-orange-700">
+            <UserPlus size={16} /> Create user
+          </button>
+        </div>
+      </div>
+      <AdminTable
+        rows={filtered}
+        emptyMessage="No users match your search."
+        columns={[
+          { key: "username", label: "Username" },
+          { key: "fullName", label: "Name", render: (row) => row.fullName || row.full_name || "—" },
+          { key: "email", label: "Email" },
+          { key: "balance", label: "Balance", render: (row) => (row.balance == null ? "—" : money(row.balance, row.currency || currency)) },
+          { key: "registeredAt", label: "Registered", render: (row) => row.registeredAt || row.date_joined || "—" },
+          {
+            key: "status",
+            label: "Status",
+            render: (row) => (
+              <select
+                aria-label={`Set status for ${row.username || row.email || "user"}`}
+                value={String(row.status || "active").toLowerCase()}
+                onChange={(event) => {
+                  const status = event.target.value;
+                  runAction(
+                    "Change user status",
+                    `Set ${row.username || row.email || "this account"} to ${status}? This can affect the user's access.`,
+                    "user-status",
+                    row.id,
+                    status,
+                    onUpdateUser
+                  );
+                }}
+                className="rounded-md border border-slate-600 bg-[#0b1220] px-2 py-1.5 text-xs font-semibold capitalize text-slate-200 outline-none focus:border-orange-500"
+              >
+                <option value="active">Active</option>
+                <option value="disabled">Disabled</option>
+                <option value="suspended">Suspended</option>
+              </select>
+            ),
+          },
+          {
+            key: "actions",
+            label: "Manage user",
+            render: (row) => (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <button type="button" onClick={() => onOpenUserDialog({ mode: "edit", user: row })} className="inline-flex items-center gap-1 text-xs font-semibold text-blue-300 hover:text-blue-200"><Pencil size={13} /> Edit</button>
+                <button type="button" onClick={() => onOpenUserDialog({ mode: "funds", user: row })} className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-300 hover:text-emerald-200"><Wallet size={13} /> Add funds</button>
+                <button type="button" onClick={() => onOpenUserDialog({ mode: "penalty", user: row })} className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300 hover:text-amber-200"><CircleDollarSign size={13} /> Penalty</button>
+                <button type="button" onClick={() => runAction("Blacklist account", "Add " + (row.username || "this account") + " to the blacklist?", "user", row.id, "blacklist")} className="text-xs font-semibold text-rose-300 hover:text-rose-200">Blacklist</button>
+              </div>
+            ),
+          },
+        ]}
+      />
+    </section>
+  );
+}
+
+function KycPage({ records, onKycDecision, onViewKyc }) {
+  const [review, setReview] = useState(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(null);
+
+  async function submitDecision(event) {
+    event.preventDefault();
+    setNotice(null);
+    if (!onKycDecision) {
+      setNotice({ type: "error", text: "Connect onKycDecision to your admin API before reviewing KYC submissions." });
+      return;
+    }
+    if (review.decision === "rejected" && reason.trim().length < 5) {
+      setNotice({ type: "error", text: "Add a short reason when rejecting a KYC submission." });
+      return;
+    }
+    try {
+      setBusy(true);
+      await onKycDecision({ kycId: review.record.id, decision: review.decision, reason: reason.trim() });
+      setNotice({ type: "success", text: `KYC submission ${review.decision}.` });
+      setReview(null);
+      setReason("");
+    } catch (requestError) {
+      setNotice({ type: "error", text: requestError?.message || "The KYC decision could not be saved." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function viewDocuments(record) {
+    setNotice(null);
+    if (!onViewKyc) {
+      setNotice({ type: "error", text: "Connect onViewKyc to an authenticated document viewer before opening identity documents." });
+      return;
+    }
+    try {
+      await onViewKyc(record.id);
+    } catch (requestError) {
+      setNotice({ type: "error", text: requestError?.message || "KYC documents could not be opened." });
+    }
+  }
+
+  return (
+    <section>
+      <div className="mb-5">
+        <h2 className="text-base font-bold uppercase text-slate-100">User KYC review</h2>
+        <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">Review identity checks, open documents only through your authenticated viewer, and record a reason for rejected submissions.</p>
+      </div>
+      <Notice notice={notice} />
+      <AdminTable
+        rows={records}
+        emptyMessage="There are no KYC submissions to review."
+        columns={[
+          { key: "user", label: "User", render: (row) => row.username || row.fullName || row.userEmail || "—" },
+          { key: "country", label: "Country" },
+          { key: "documentType", label: "Document type" },
+          { key: "documentLast4", label: "Document reference", render: (row) => (row.documentLast4 ? `•••• ${String(row.documentLast4).slice(-4)}` : "Masked") },
+          { key: "submittedAt", label: "Submitted" },
+          { key: "status", label: "Status", render: (row) => <StatusPill status={row.status || "Pending review"} /> },
+          {
+            key: "actions",
+            label: "Review",
+            render: (row) => (
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" onClick={() => viewDocuments(row)} className="inline-flex items-center gap-1 text-xs font-semibold text-blue-300 hover:text-blue-200"><Eye size={14} /> View docs</button>
+                <button type="button" onClick={() => { setReview({ record: row, decision: "approved" }); setReason(""); }} className="text-xs font-bold text-emerald-300 hover:text-emerald-200">Approve</button>
+                <button type="button" onClick={() => { setReview({ record: row, decision: "rejected" }); setReason(""); }} className="text-xs font-bold text-rose-300 hover:text-rose-200">Reject</button>
+              </div>
+            ),
+          },
+        ]}
+      />
+
+      {review && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 p-4">
+          <form onSubmit={submitDecision} role="dialog" aria-modal="true" aria-labelledby="kyc-review-title" className="w-full max-w-md rounded-xl bg-[#151f32] p-6 shadow-2xl">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-orange-300">Identity verification</p>
+            <h3 id="kyc-review-title" className="mt-1 text-lg font-bold text-white">{review.decision === "approved" ? "Approve KYC submission?" : "Reject KYC submission?"}</h3>
+            <p className="mt-2 text-sm text-slate-300">{review.record.username || review.record.fullName || review.record.userEmail || "This user"} · {review.record.documentType || "Identity document"}</p>
+            {review.decision === "rejected" && <label className="mt-4 block text-xs font-semibold text-slate-300">Reason for rejection<textarea value={reason} onChange={(event) => setReason(event.target.value)} minLength={5} required rows={3} className="mt-1.5 w-full rounded-md border border-slate-600 bg-[#0b1220] p-3 text-sm font-normal text-slate-100 outline-none focus:border-orange-500" /></label>}
+            <div className="mt-6 flex justify-end gap-3">
+              <button type="button" onClick={() => setReview(null)} disabled={busy} className="rounded-md border border-slate-600 px-4 py-2 text-xs font-bold uppercase text-slate-200">Cancel</button>
+              <button type="submit" disabled={busy} className={"rounded-md px-4 py-2 text-xs font-bold uppercase text-white disabled:opacity-60 " + (review.decision === "approved" ? "bg-emerald-700 hover:bg-emerald-800" : "bg-rose-700 hover:bg-rose-800")}>{busy ? "Saving…" : `Confirm ${review.decision}`}</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BlacklistPage({ accounts, runAction }) {
+  return (
+    <section>
+      <div className="mb-5">
+        <h2 className="text-base font-bold uppercase text-slate-100">Accounts Blacklist</h2>
+        <p className="mt-1 text-sm text-slate-400">Review restricted accounts and restore access when authorized.</p>
+      </div>
+      <AdminTable
+        rows={accounts}
+        emptyMessage="The blacklist is empty."
+        columns={[
+          { key: "username", label: "Username" },
+          { key: "email", label: "Email" },
+          { key: "reason", label: "Reason" },
+          { key: "createdAt", label: "Added" },
+          { key: "status", label: "Status", render: (row) => <StatusPill status={row.status || "Blocked"} /> },
+          {
+            key: "actions",
+            label: "Action",
+            render: (row) => (
+              <button type="button" onClick={() => runAction("Remove blacklist restriction", "Restore access for " + (row.username || "this account") + "?", "user", row.id, "unblacklist")} className="text-xs font-semibold text-emerald-300 hover:text-emerald-200">
+                Restore access
+              </button>
+            ),
+          },
+        ]}
+      />
+    </section>
+  );
+}
+
+function WithdrawalRequestsPage({ requests, currency, runAction }) {
+  return (
+    <section>
+      <div className="mb-5">
+        <h2 className="text-base font-bold uppercase text-slate-100">Withdrawal Requests</h2>
+        <p className="mt-1 text-sm text-slate-400">Review withdrawal requests and confirm each status change.</p>
+      </div>
+      <AdminTable
+        rows={requests}
+        emptyMessage="There are no withdrawal requests."
+        columns={[
+          { key: "username", label: "User" },
+          { key: "reference", label: "Reference", render: (row) => row.reference || row.id || "—" },
+          { key: "method", label: "Method", render: (row) => row.method || row.gateway || "—" },
+          { key: "walletAddress", label: "Destination", render: (row) => <span className="inline-block max-w-40 truncate font-mono text-xs" title={row.wallet_address || row.walletAddress}>{row.wallet_address || row.walletAddress || "—"}</span> },
+          { key: "amount", label: "Amount", render: (row) => money(row.amount, currency) },
+          { key: "status", label: "Status", render: (row) => <StatusPill status={row.status} /> },
+          {
+            key: "actions",
+            label: "Review",
+            render: (row) => (
+              <div className="flex items-center gap-3">
+                <button type="button" onClick={() => runAction("Approve withdrawal", "Approve withdrawal " + (row.reference || row.id) + "?", "withdrawal", row.id, "approved")} className="text-xs font-bold text-emerald-300 hover:text-emerald-200">Approve</button>
+                <button type="button" onClick={() => runAction("Reject withdrawal", "Reject withdrawal " + (row.reference || row.id) + "?", "withdrawal", row.id, "rejected")} className="text-xs font-bold text-rose-300 hover:text-rose-200">Reject</button>
+              </div>
+            ),
+          },
+        ]}
+      />
+    </section>
+  );
+}
+
+function PaymentGatewaysPage({
+  paymentGateways = EMPTY_GATEWAYS,
+  onCreatePaymentGateway,
+  onUpdatePaymentGateway,
+}) {
+  const [gatewayRows, setGatewayRows] = useState(paymentGateways);
+  const [editingId, setEditingId] = useState(null);
+  const [draft, setDraft] = useState({ name: "", status: "active" });
+  const [addFormOpen, setAddFormOpen] = useState(false);
+  const [newGateway, setNewGateway] = useState({ name: "", status: "active" });
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState(null);
+
+  useEffect(() => {
+    setGatewayRows(Array.isArray(paymentGateways) ? paymentGateways : []);
+  }, [paymentGateways]);
+
+  function getId(gateway, index) {
+    return gateway?.id ?? gateway?.gatewayId ?? gateway?.code ?? index;
+  }
+
+  function getDisplayName(gateway) {
+    return gateway?.name || gateway?.coinName || gateway?.coin_name || gateway?.coin || gateway?.code || "";
+  }
+
+  function toUiStatus(status) {
+    const upper = String(status || "ON").toUpperCase();
+    return upper === "OFF" || upper === "DISABLED" || upper === "INACTIVE" ? "disabled" : "active";
+  }
+
+  function toApiStatus(status) {
+    const val = String(status || "active").toLowerCase();
+    return val === "disabled" || val === "off" || val === "inactive" ? "OFF" : "ON";
+  }
+
+  function beginEdit(gateway, index) {
+    setEditingId(getId(gateway, index));
+    setDraft({ name: getDisplayName(gateway), status: toUiStatus(gateway?.status) });
+    setNotice(null);
+  }
+
+  async function saveGateway(gateway, index) {
+    const gatewayId = getId(gateway, index);
+    const trimmedName = draft.name.trim();
+    if (!trimmedName) {
+      setNotice({ type: "error", text: "Enter a coin or gateway name before saving." });
+      return;
+    }
+    if (!onUpdatePaymentGateway) {
+      setNotice({ type: "error", text: "Connect onUpdatePaymentGateway to your admin API to save gateway changes." });
+      return;
+    }
+
+    try {
+      setSaving(true);
+      const apiStatus = toApiStatus(draft.status);
+      const payload = { id: gatewayId, gatewayId, name: trimmedName, code: gateway?.code, status: apiStatus };
+      const result = await onUpdatePaymentGateway(gatewayId, payload);
+      const saved = result?.gateway || result?.data?.gateway || result?.data || result;
+      const merged = {
+        ...gateway,
+        ...(saved && typeof saved === "object" ? saved : {}),
+        name: trimmedName,
+        status: apiStatus,
+      };
+      setGatewayRows((rows) =>
+        rows.map((row, rowIndex) => (String(getId(row, rowIndex)) === String(gatewayId) ? merged : row))
+      );
+      setEditingId(null);
+      setNotice({ type: "success", text: "Payment gateway updated." });
+    } catch (requestError) {
+      setNotice({ type: "error", text: requestError?.message || "The payment gateway could not be updated." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createGateway(event) {
+    event.preventDefault();
+    setNotice(null);
+    const trimmedName = newGateway.name.trim();
+    if (!trimmedName) {
+      setNotice({ type: "error", text: "Enter the coin or gateway name." });
+      return;
+    }
+    if (!onCreatePaymentGateway) {
+      setNotice({ type: "error", text: "Connect onCreatePaymentGateway to your admin API to add payment methods." });
+      return;
+    }
+
+    try {
+      setSaving(true);
+      const apiStatus = toApiStatus(newGateway.status);
+      const result = await onCreatePaymentGateway({ name: trimmedName, status: apiStatus });
+      const created = result?.gateway || result?.data?.gateway || result?.data || (result && typeof result === "object" ? result : null);
+      const rowToAdd = {
+        ...(created && typeof created === "object" ? created : {}),
+        name: getDisplayName(created) || trimmedName,
+        status: created?.status || apiStatus,
+      };
+      setGatewayRows((rows) => {
+        const exists = rowToAdd.id != null && rows.some((r, idx) => String(getId(r, idx)) === String(rowToAdd.id));
+        return exists ? rows : [rowToAdd, ...rows];
+      });
+      setNewGateway({ name: "", status: "active" });
+      setAddFormOpen(false);
+      setNotice({ type: "success", text: "Payment gateway added." });
+    } catch (requestError) {
+      setNotice({ type: "error", text: requestError?.message || "The payment gateway could not be added." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section>
+      <div className="mb-5">
+        <h2 className="text-base font-bold uppercase text-slate-100">Payment gateways</h2>
+        <p className="mt-1 text-sm text-slate-400">
+          Manage the coin and payment options that can be shown in the user deposit flow. Active gateways should be provided to the user dashboard by your server.
+        </p>
+      </div>
+      <Notice notice={notice} />
+      <AdminTable
+        rows={gatewayRows}
+        emptyMessage="No payment gateways have been added yet."
+        columns={[
+          {
+            key: "name",
+            label: "Name of coins",
+            render: (row, rowIndex) => {
+              const isEditing = String(getId(row, rowIndex)) === String(editingId);
+              const displayName = getDisplayName(row);
+              return isEditing ? (
+                <input
+                  value={draft.name}
+                  onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))}
+                  autoFocus
+                  aria-label="Payment gateway name"
+                  className="h-10 w-full min-w-48 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm text-slate-100 outline-none focus:border-emerald-500"
+                  placeholder="Bitcoin, USDT, ETH…"
+                />
+              ) : (
+                <span className="font-semibold text-white">{displayName || "—"}</span>
+              );
+            },
+          },
+          {
+            key: "status",
+            label: "Status",
+            render: (row, rowIndex) => {
+              const isEditing = String(getId(row, rowIndex)) === String(editingId);
+              return isEditing ? (
+                <select
+                  value={draft.status}
+                  onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))}
+                  aria-label="Payment gateway status"
+                  className="h-10 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm text-slate-100 outline-none focus:border-emerald-500"
+                >
+                  <option value="active">Active</option>
+                  <option value="disabled">Disabled</option>
+                </select>
+              ) : (
+                <StatusPill status={row.status || "ON"} />
+              );
+            },
+          },
+          {
+            key: "actions",
+            label: "Actions",
+            render: (row, rowIndex) => {
+              const isEditing = String(getId(row, rowIndex)) === String(editingId);
+              return isEditing ? (
+                <div className="flex items-center gap-3">
+                  <button type="button" disabled={saving} onClick={() => saveGateway(row, rowIndex)} className="text-xs font-bold text-emerald-300 hover:text-emerald-200 disabled:opacity-50">
+                    {saving ? "Saving…" : "Save"}
+                  </button>
+                  <button type="button" disabled={saving} onClick={() => setEditingId(null)} className="text-xs font-semibold text-slate-400 hover:text-white">
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => beginEdit(row, rowIndex)} className="inline-flex items-center gap-1 text-xs font-semibold text-blue-300 hover:text-blue-200">
+                  <Pencil size={14} /> Edit
+                </button>
+              );
+            },
+          },
+        ]}
+      />
+
+      <div className="mt-6 border-t border-slate-700/60 pt-5">
+        {addFormOpen ? (
+          <form onSubmit={createGateway} className="grid gap-4 rounded-lg border border-slate-700/60 bg-[#101827] p-4 sm:grid-cols-[minmax(0,1fr)_190px_auto_auto] sm:items-end">
+            <label className="block text-xs font-semibold text-slate-300">
+              Name of coin / gateway
+              <input
+                value={newGateway.name}
+                onChange={(event) => setNewGateway((current) => ({ ...current, name: event.target.value }))}
+                required
+                placeholder="e.g. Bitcoin, USDT TRC20, Ethereum"
+                className="mt-1.5 h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-normal text-slate-100 outline-none focus:border-emerald-500"
+              />
+            </label>
+            <label className="block text-xs font-semibold text-slate-300">
+              Status
+              <select
+                value={newGateway.status}
+                onChange={(event) => setNewGateway((current) => ({ ...current, status: event.target.value }))}
+                className="mt-1.5 h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-normal text-slate-100 outline-none focus:border-emerald-500"
+              >
+                <option value="active">Active</option>
+                <option value="disabled">Disabled</option>
+              </select>
+            </label>
+            <button type="submit" disabled={saving} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 text-xs font-bold uppercase text-white hover:bg-emerald-500 disabled:opacity-50">
+              <Check size={15} /> {saving ? "Saving…" : "Save gateway"}
+            </button>
+            <button type="button" disabled={saving} onClick={() => setAddFormOpen(false)} className="h-10 rounded-md border border-slate-600 px-4 text-xs font-bold uppercase text-slate-300 hover:bg-slate-800">
+              Cancel
+            </button>
+          </form>
+        ) : (
+          <button type="button" onClick={() => setAddFormOpen(true)} className="inline-flex items-center gap-2 rounded-md bg-emerald-600 px-4 py-3 text-xs font-bold uppercase tracking-wide text-white transition hover:bg-emerald-500">
+            <Plus size={16} /> Add new payment gateway
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SettingsPage({ settings, onSaveSettings }) {
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [maintenanceMode, setMaintenanceMode] = useState(Boolean(settings.maintenanceMode));
+  const [registrationsEnabled, setRegistrationsEnabled] = useState(settings.registrationsEnabled !== false);
+  const [supportEmail, setSupportEmail] = useState(settings.supportEmail || "");
+  const [defaultCurrency, setDefaultCurrency] = useState(settings.defaultCurrency || "USD");
+
+  async function submit(event) {
+    event.preventDefault();
+    setNotice(null);
+    if (!onSaveSettings) {
+      setNotice({ type: "error", text: "Connect onSaveSettings to your admin API to apply settings." });
+      return;
+    }
+    try {
+      setSaving(true);
+      await onSaveSettings({ maintenanceMode, registrationsEnabled, supportEmail, defaultCurrency });
+      setNotice({ type: "success", text: "System settings saved." });
+    } catch (err) {
+      setNotice({ type: "error", text: err?.message || "System settings could not be saved." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section>
+      <div className="mb-5">
+        <h2 className="text-base font-bold uppercase text-slate-100">System Settings</h2>
+        <p className="mt-1 text-sm text-slate-400">Configure platform availability and contact defaults.</p>
+      </div>
+      <form onSubmit={submit} className="max-w-3xl space-y-5 rounded-md border border-slate-700/50 bg-[#151f32] p-5 sm:p-7">
+        <label className="flex items-start justify-between gap-4 border-b border-slate-700/60 pb-4">
+          <span>
+            <span className="block text-sm font-semibold text-slate-100">Maintenance mode</span>
+            <span className="mt-1 block text-xs text-slate-400">Temporarily limit client access when maintenance is planned.</span>
+          </span>
+          <input type="checkbox" checked={maintenanceMode} onChange={(event) => setMaintenanceMode(event.target.checked)} className="mt-1 h-4 w-4 accent-orange-600" />
+        </label>
+        <label className="flex items-start justify-between gap-4 border-b border-slate-700/60 pb-4">
+          <span>
+            <span className="block text-sm font-semibold text-slate-100">New registrations</span>
+            <span className="mt-1 block text-xs text-slate-400">Allow visitors to create new accounts.</span>
+          </span>
+          <input type="checkbox" checked={registrationsEnabled} onChange={(event) => setRegistrationsEnabled(event.target.checked)} className="mt-1 h-4 w-4 accent-orange-600" />
+        </label>
+        <label className="block text-xs font-semibold text-slate-300">
+          Support email
+          <input type="email" value={supportEmail} onChange={(event) => setSupportEmail(event.target.value)} placeholder="support@example.com" className="mt-1.5 h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-normal text-slate-100 outline-none focus:border-orange-500" />
+        </label>
+        <label className="block text-xs font-semibold text-slate-300">
+          Default currency
+          <select value={defaultCurrency} onChange={(event) => setDefaultCurrency(event.target.value)} className="mt-1.5 h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-normal text-slate-100 outline-none focus:border-orange-500">
+            <option value="USD">USD</option>
+            <option value="EUR">EUR</option>
+            <option value="GBP">GBP</option>
+            <option value="NGN">NGN</option>
+          </select>
+        </label>
+        <Notice notice={notice} />
+        <button type="submit" disabled={saving} className="rounded-md bg-orange-600 px-5 py-2.5 text-xs font-bold uppercase text-white hover:bg-orange-700 disabled:opacity-60">
+          {saving ? "Saving…" : "Save Settings"}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function AdminDashboard({
+  overview = {},
+  programs = [],
+  expiringDeposits = [],
+  pendingDeposits = [],
+  users = [],
+  kycRecords = [],
+  paymentGateways = EMPTY_GATEWAYS,
+  blacklistedAccounts = [],
+  withdrawalRequests = [],
+  settings = {},
+  currency = "USD",
+  onCreateProgram,
+  onProgramStatusChange,
+  onDepositDecision,
+  onCreateUser,
+  onUpdateUser,
+  onAddUserFunds,
+  onApplyUserPenalty,
+  onKycDecision,
+  onViewKyc,
+  onCreatePaymentGateway,
+  onUpdatePaymentGateway,
+  onBlacklistUser,
+  onUnblacklistUser,
+  onWithdrawalDecision,
+  onSaveSettings,
+  onLogout,
+}) {
+  const [activeSection, setActiveSection] = useState("overview");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [userSearch, setUserSearch] = useState("");
+  const [userUpdates, setUserUpdates] = useState({});
+  const [createdUsers, setCreatedUsers] = useState([]);
+  const [notice, setNotice] = useState(null);
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [userDialog, setUserDialog] = useState(null);
+  const activeItem = sectionItems.find((item) => item.id === activeSection) || sectionItems[0];
+
+  function runAction(title, description, kind, id, decision, callbackOverride) {
+    let callback;
+    let payload;
+
+    if (kind === "deposit") {
+      callback = onDepositDecision;
+      payload = { depositId: id, decision };
+    } else if (kind === "withdrawal") {
+      callback = onWithdrawalDecision;
+      payload = { withdrawalId: id, decision };
+    } else if (kind === "program") {
+      callback = onProgramStatusChange;
+      payload = {
+        programId: id,
+        id,
+        status: decision,
+        is_active: String(decision).toLowerCase() === "active",
+      };
+    } else if (kind === "user-status") {
+      callback = callbackOverride || onUpdateUser;
+      payload = { userId: id, status: decision };
+    } else if (decision === "blacklist") {
+      callback = onBlacklistUser;
+      payload = { userId: id };
+    } else {
+      callback = onUnblacklistUser;
+      payload = { userId: id };
+    }
+
+    setConfirmAction({ title, description, callback, payload });
+  }
+
+  async function confirmActionNow() {
+    if (!confirmAction) return;
+    if (!confirmAction.callback) {
+      setNotice({ type: "error", text: "Connect the matching admin action handler in App.jsx first." });
+      setConfirmAction(null);
+      return;
+    }
+    try {
+      setActionBusy(true);
+      await confirmAction.callback(confirmAction.payload);
+      if (confirmAction.payload?.userId && confirmAction.payload?.status) {
+        setUserUpdates((current) => ({
+          ...current,
+          [confirmAction.payload.userId]: {
+            ...current[confirmAction.payload.userId],
+            status: confirmAction.payload.status,
+          },
+        }));
+      }
+      setNotice({ type: "success", text: confirmAction.title + " completed." });
+      setConfirmAction(null);
+    } catch (err) {
+      setNotice({ type: "error", text: err?.message || confirmAction.title + " could not be completed." });
+      setConfirmAction(null);
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  const currentUserIds = new Set(users.map((user) => String(user.id)));
+  const visibleUsers = [
+    ...createdUsers.filter((user) => !currentUserIds.has(String(user.id))),
+    ...users.map((user) => ({ ...user, ...(userUpdates[user.id] || {}) })),
+  ];
+
+  function completeUserDialog(message, detail) {
+    if (detail?.mode === "edit" && detail.payload?.userId) {
+      const returnedUser = detail.result?.user || (detail.result && typeof detail.result === "object" ? detail.result : null);
+      setUserUpdates((current) => ({
+        ...current,
+        [detail.payload.userId]: { ...current[detail.payload.userId], ...(returnedUser || detail.payload) },
+      }));
+    }
+    if (detail?.mode === "create") {
+      const returned = detail.result?.user || (detail.result?.id ? detail.result : null);
+      const created = returned ? { ...detail.payload, ...returned } : null;
+      if (created) setCreatedUsers((current) => [created, ...current]);
+    }
+    const updatedUser = detail?.result?.user;
+    if (["funds", "penalty"].includes(detail?.mode) && updatedUser?.id) {
+      setUserUpdates((current) => ({
+        ...current,
+        [updatedUser.id]: { ...current[updatedUser.id], ...updatedUser },
+      }));
+    }
+    setUserDialog(null);
+    setNotice({ type: "success", text: message });
+  }
+
+  let pageContent;
+  switch (activeSection) {
+    case "programs":
+      pageContent = <ProgramsPage programs={programs} onCreateProgram={onCreateProgram} runAction={runAction} />;
+      break;
+    case "expiring":
+      pageContent = <ExpiringDepositsPage deposits={expiringDeposits} currency={currency} />;
+      break;
+    case "pending-deposits":
+      pageContent = <PendingDepositsPage deposits={pendingDeposits} currency={currency} runAction={runAction} />;
+      break;
+    case "users":
+      pageContent = <UsersPage users={visibleUsers} search={userSearch} setSearch={setUserSearch} runAction={runAction} onOpenUserDialog={setUserDialog} onUpdateUser={onUpdateUser} currency={currency} />;
+      break;
+    case "kyc":
+      pageContent = <KycPage records={kycRecords} onKycDecision={onKycDecision} onViewKyc={onViewKyc} />;
+      break;
+    case "blacklist":
+      pageContent = <BlacklistPage accounts={blacklistedAccounts} runAction={runAction} />;
+      break;
+    case "withdrawals":
+      pageContent = <WithdrawalRequestsPage requests={withdrawalRequests} currency={currency} runAction={runAction} />;
+      break;
+    case "processing":
+      pageContent = <PaymentGatewaysPage paymentGateways={paymentGateways} onCreatePaymentGateway={onCreatePaymentGateway} onUpdatePaymentGateway={onUpdatePaymentGateway} />;
+      break;
+    case "settings":
+      pageContent = <SettingsPage settings={settings} onSaveSettings={onSaveSettings} />;
+      break;
+    default:
+      pageContent = <SystemOverview overview={overview} currency={currency} />;
+  }
+
+  function chooseSection(id) {
+    setActiveSection(id);
+    setMobileMenuOpen(false);
+    setNotice(null);
+  }
+
+  return (
+    <div className="min-h-screen bg-[#0b1220] text-slate-100">
+      <header className="sticky top-0 z-50 flex min-h-[68px] items-center justify-between border-b border-slate-700/50 bg-[#111827] px-4 text-white shadow-md sm:px-8">
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={() => setMobileMenuOpen((open) => !open)} aria-label={mobileMenuOpen ? "Close admin menu" : "Open admin menu"} aria-expanded={mobileMenuOpen} className="rounded p-2 text-slate-300 hover:bg-slate-800 lg:hidden">
+            {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
+          <span className="hidden h-10 w-10 items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 sm:flex"><TrendingUp size={20} /></span>
+          <div>
+            <h1 className="text-sm font-extrabold tracking-wide sm:text-base">{settings.platformName || "GROWTH ASSETS LIMITED"}</h1>
+            <p className="mt-0.5 text-[9px] font-semibold uppercase tracking-[0.18em] text-slate-400">Admin portal</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3 text-xs font-semibold sm:gap-5 sm:text-sm">
+          <Link to="/" className="hover:text-orange-100">Home</Link>
+          <span aria-hidden="true" className="text-white/60">|</span>
+          {onLogout ? (
+            <button type="button" onClick={onLogout} className="inline-flex items-center gap-2 hover:text-orange-100">
+              <LogOut size={16} /> Logout
+            </button>
+          ) : (
+            <Link to="/login" className="inline-flex items-center gap-2 hover:text-orange-100">
+              <LogOut size={16} /> Logout
+            </Link>
+          )}
+        </div>
+      </header>
+
+      {mobileMenuOpen && (
+        <button type="button" aria-label="Close admin menu overlay" onClick={() => setMobileMenuOpen(false)} className="fixed inset-0 top-[68px] z-30 bg-slate-900/40 lg:hidden" />
+      )}
+
+      <div className="mx-auto grid max-w-[1600px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[300px_minmax(0,1fr)] lg:px-8">
+        <aside
+          className={
+            "fixed bottom-0 left-0 top-[68px] z-40 w-[290px] overflow-y-auto border border-slate-700/50 bg-[#151f32] p-3 shadow-lg transition-transform lg:sticky lg:top-[84px] lg:h-fit lg:max-h-[calc(100vh-96px)] lg:w-auto lg:translate-x-0 " +
+            (mobileMenuOpen ? "translate-x-0" : "-translate-x-full")
+          }
+        >
+          <div className="mb-2 rounded-md border border-slate-700/50 bg-[#101827] px-4 py-2.5 text-xs font-bold uppercase tracking-wide text-orange-300">Admin menu</div>
+          <nav aria-label="Admin sections" className="space-y-1">
+            {sectionItems.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => chooseSection(id)}
+                aria-current={activeSection === id ? "page" : undefined}
+                className={
+                  "flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm font-medium transition " +
+                  (activeSection === id
+                    ? "bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-500/20"
+                    : "text-slate-300 hover:bg-slate-800 hover:text-white")
+                }
+              >
+                <Icon size={17} />
+                <span className="flex-1">{label}</span>
+                {activeSection === id ? <ChevronRight size={15} /> : null}
+              </button>
+            ))}
+          </nav>
+        </aside>
+
+        <main className="min-h-[calc(100vh-130px)] min-w-0 rounded-md border border-slate-700/50 bg-[#151f32] p-5 shadow-sm sm:p-7">
+          <Notice notice={notice} />
+          <div className="mb-5 flex items-center justify-between border-b border-slate-700/50 pb-4">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-orange-300">Admin Console</p>
+              <h2 className="mt-1 text-lg font-bold text-white">{activeItem.label}</h2>
+            </div>
+            <span className="hidden text-[10px] uppercase tracking-wide text-slate-400 sm:block">Authorized staff workspace</span>
+          </div>
+          {pageContent}
+        </main>
+      </div>
+
+      {confirmAction && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="admin-confirm-title" className="w-full max-w-md rounded-lg border border-slate-700 bg-[#151f32] p-6 shadow-2xl">
+            <h2 id="admin-confirm-title" className="text-lg font-bold text-white">{confirmAction.title}</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-300">{confirmAction.description}</p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button type="button" onClick={() => setConfirmAction(null)} disabled={actionBusy} className="rounded-md border border-slate-600 px-4 py-2 text-sm font-semibold text-slate-200 hover:bg-slate-800">
+                Cancel
+              </button>
+              <button type="button" onClick={confirmActionNow} disabled={actionBusy} className="rounded-md bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700 disabled:opacity-60">
+                {actionBusy ? "Applying…" : "Confirm"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {userDialog && (
+        <UserManagementDialog
+          key={`${userDialog.mode}-${userDialog.user?.id || "new"}`}
+          dialog={{ ...userDialog, currency }}
+          onClose={() => setUserDialog(null)}
+          handlers={{ onCreateUser, onUpdateUser, onAddUserFunds, onApplyUserPenalty }}
+          onSuccess={completeUserDialog}
+        />
+      )}
+    </div>
+  );
+}
+
+export default AdminDashboard;
