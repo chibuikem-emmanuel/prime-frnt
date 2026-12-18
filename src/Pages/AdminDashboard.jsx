@@ -2109,6 +2109,11 @@ function AdminDashboard({
   const [userDialog, setUserDialog] = useState(null);
   const activeItem = sectionItems.find((item) => item.id === activeSection) || sectionItems[0];
 
+  const brandName =
+    settings?.platformName && !/grove/i.test(settings.platformName)
+      ? settings.platformName
+      : "GROWTH ASSETS LIMITED";
+
   function runAction(title, description, kind, id, decision, callbackOverride) {
     let callback;
     let payload;
@@ -2301,7 +2306,7 @@ function AdminDashboard({
           </span>
           <div>
             <h1 className="text-sm font-extrabold tracking-wide sm:text-base">
-              {settings.platformName || "GROWTH ASSETS LIMITED"}
+              {brandName}
             </h1>
             <p className="mt-0.5 text-[9px] font-semibold uppercase tracking-[0.18em] text-slate-400">
               Growth Assets Admin Portal
