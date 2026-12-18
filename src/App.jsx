@@ -3,15 +3,10 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-
 
 import Navbar from "./Components/Navbar";
 import Home from "./Components/Home";
-import Services from "./Components/Services";
-import Welcome from "./Components/Welcome";
 import Footer from "./Components/Footer";
-import CryptoTransactions from "./Components/CryptoTransactions";
-import WhyChooseUs from "./Components/WhyChooseUs";
 import AboutUs from "./Components/AboutUs";
 import Faq from "./Components/Faq";
 import Contact from "./Components/Contact";
-import MissionSection from "./Components/MissionSection";
 import RegisterPage from "./Components/RegisterPage";
 import LoginPage from "./Components/LoginPage";
 import PlansPage from "./Components/PlansPage";
@@ -45,16 +40,7 @@ import {
 } from "./api/api";
 
 function HomePage() {
-  return (
-    <>
-      <Home />
-      <Welcome />
-      <Services />
-      <CryptoTransactions />
-      <MissionSection />
-      <WhyChooseUs />
-    </>
-  );
+  return <Home />;
 }
 
 function App() {
