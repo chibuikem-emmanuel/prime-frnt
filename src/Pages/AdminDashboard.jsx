@@ -454,6 +454,240 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
   );
 }
 
+function DepositReviewDialog({ deposit, currency, onClose, runAction }) {
+  if (!deposit) return null;
+
+  const ref = deposit.transaction_id || deposit.reference || deposit.id || "—";
+  const userName = deposit.username || deposit.userName || deposit.user_name || "—";
+  const email = deposit.email || deposit.userEmail || deposit.user_email || "—";
+  const method = deposit.gateway || deposit.method || deposit.payment_method || "—";
+  const program = deposit.program_name || deposit.programName || deposit.program || "—";
+  const submitted = deposit.created_at || deposit.createdAt || deposit.submitted_at || "—";
+  const wallet =
+    deposit.wallet_address ||
+    deposit.walletAddress ||
+    deposit.tx_hash ||
+    deposit.txHash ||
+    deposit.proof ||
+    "—";
+  const note = deposit.note || deposit.notes || deposit.memo || deposit.description || "—";
+
+  const fields = [
+    ["User", userName],
+    ["Email", email],
+    ["Reference / Tx ID", ref],
+    ["Payment Method", method],
+    ["Program", program],
+    ["Amount", money(deposit.amount, deposit.currency || currency)],
+    ["Submitted", submitted],
+    ["Wallet / Tx Proof", wallet],
+    ["Notes", note],
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/65 p-4"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="deposit-review-title"
+        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-slate-700/60 bg-[#151f32] p-5 shadow-2xl sm:p-6"
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-slate-700/60 pb-4">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-orange-300">
+              Pending deposit details
+            </p>
+            <h3 id="deposit-review-title" className="mt-1 text-lg font-bold text-white">
+              Review Deposit · {ref}
+            </h3>
+          </div>
+          <div className="flex items-center gap-2">
+            <StatusPill status={deposit.status || "Pending"} />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close deposit review"
+              className="rounded-md p-2 text-slate-400 hover:bg-slate-800"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        <dl className="mt-4 divide-y divide-slate-700/50 text-sm">
+          {fields.map(([label, value]) => (
+            <div key={label} className="grid gap-1 py-2.5 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-4">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                {label}
+              </dt>
+              <dd className="break-all font-mono text-xs text-slate-100 sm:font-sans sm:text-sm">
+                {String(value || "—")}
+              </dd>
+            </div>
+          ))}
+        </dl>
+
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-slate-700/60 pt-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md border border-slate-600 px-4 py-2 text-xs font-bold uppercase text-slate-200 hover:bg-slate-800"
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              runAction("Reject deposit", `Reject deposit ${ref}?`, "deposit", deposit.id, "rejected");
+            }}
+            className="rounded-md bg-rose-700 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-rose-800"
+          >
+            Reject
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              runAction("Approve deposit", `Approve deposit ${ref}?`, "deposit", deposit.id, "approved");
+            }}
+            className="rounded-md bg-emerald-600 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-500"
+          >
+            Approve
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WithdrawalReviewDialog({ request, currency, onClose, runAction }) {
+  if (!request) return null;
+
+  const ref = request.reference || request.transaction_id || request.id || "—";
+  const userName = request.username || request.userName || request.user_name || "—";
+  const email = request.email || request.userEmail || request.user_email || "—";
+  const method = request.method || request.gateway || request.payment_method || "—";
+  const destination = request.wallet_address || request.walletAddress || request.account || "—";
+  const submitted = request.created_at || request.createdAt || request.submitted_at || "—";
+  const fee =
+    request.fee != null
+      ? money(request.fee, request.currency || currency)
+      : "—";
+  const netAmount =
+    request.net_amount != null || request.netAmount != null
+      ? money(request.net_amount ?? request.netAmount, request.currency || currency)
+      : "—";
+  const note = request.note || request.notes || request.reason || request.memo || "—";
+
+  const fields = [
+    ["User", userName],
+    ["Email", email],
+    ["Reference", ref],
+    ["Method", method],
+    ["Destination", destination],
+    ["Amount", money(request.amount, request.currency || currency)],
+    ["Fee", fee],
+    ["Net Payout", netAmount],
+    ["Submitted", submitted],
+    ["Notes", note],
+  ];
+
+  return (
+    <div
+      className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/65 p-4"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="withdrawal-review-title"
+        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-slate-700/60 bg-[#151f32] p-5 shadow-2xl sm:p-6"
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-slate-700/60 pb-4">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-orange-300">
+              Withdrawal request details
+            </p>
+            <h3 id="withdrawal-review-title" className="mt-1 text-lg font-bold text-white">
+              Review Withdrawal · {ref}
+            </h3>
+          </div>
+          <div className="flex items-center gap-2">
+            <StatusPill status={request.status || "Pending"} />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close withdrawal review"
+              className="rounded-md p-2 text-slate-400 hover:bg-slate-800"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        <dl className="mt-4 divide-y divide-slate-700/50 text-sm">
+          {fields.map(([label, value]) => (
+            <div key={label} className="grid gap-1 py-2.5 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-4">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                {label}
+              </dt>
+              <dd className="break-all font-mono text-xs text-slate-100 sm:font-sans sm:text-sm">
+                {String(value || "—")}
+              </dd>
+            </div>
+          ))}
+        </dl>
+
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-slate-700/60 pt-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md border border-slate-600 px-4 py-2 text-xs font-bold uppercase text-slate-200 hover:bg-slate-800"
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              runAction(
+                "Reject withdrawal",
+                "Reject withdrawal " + ref + "?",
+                "withdrawal",
+                request.id,
+                "rejected"
+              );
+            }}
+            className="rounded-md bg-rose-700 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-rose-800"
+          >
+            Reject
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              runAction(
+                "Approve withdrawal",
+                "Approve withdrawal " + ref + "?",
+                "withdrawal",
+                request.id,
+                "approved"
+              );
+            }}
+            className="rounded-md bg-emerald-600 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-500"
+          >
+            Approve
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SystemOverview({ overview, currency }) {
   return (
     <section>
@@ -738,11 +972,13 @@ function ExpiringDepositsPage({ deposits, currency }) {
 }
 
 function PendingDepositsPage({ deposits, currency, runAction }) {
+  const [selectedDeposit, setSelectedDeposit] = useState(null);
+
   return (
     <section>
       <div className="mb-5">
         <h2 className="text-base font-bold uppercase text-slate-100">Pending Deposits</h2>
-        <p className="mt-1 text-sm text-slate-400">Review deposit requests before updating their status.</p>
+        <p className="mt-1 text-sm text-slate-400">Review deposit details before approving or rejecting.</p>
       </div>
       <AdminTable
         rows={deposits}
@@ -759,7 +995,14 @@ function PendingDepositsPage({ deposits, currency, runAction }) {
             render: (row) => {
               const ref = row.transaction_id || row.reference || row.id;
               return (
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDeposit(row)}
+                    className="inline-flex items-center gap-1 rounded-md bg-cyan-600/20 px-2.5 py-1 text-xs font-bold text-cyan-200 ring-1 ring-cyan-500/30 hover:bg-cyan-600/30"
+                  >
+                    <Eye size={13} /> Review
+                  </button>
                   <button
                     type="button"
                     onClick={() => runAction("Approve deposit", `Approve deposit ${ref}?`, "deposit", row.id, "approved")}
@@ -779,6 +1022,13 @@ function PendingDepositsPage({ deposits, currency, runAction }) {
             },
           },
         ]}
+      />
+
+      <DepositReviewDialog
+        deposit={selectedDeposit}
+        currency={currency}
+        onClose={() => setSelectedDeposit(null)}
+        runAction={runAction}
       />
     </section>
   );
@@ -1121,11 +1371,13 @@ function BlacklistPage({ accounts, runAction }) {
 }
 
 function WithdrawalRequestsPage({ requests, currency, runAction }) {
+  const [selectedRequest, setSelectedRequest] = useState(null);
+
   return (
     <section>
       <div className="mb-5">
         <h2 className="text-base font-bold uppercase text-slate-100">Withdrawal Requests</h2>
-        <p className="mt-1 text-sm text-slate-400">Review withdrawal requests and confirm each status change.</p>
+        <p className="mt-1 text-sm text-slate-400">Review withdrawal details and confirm each status change.</p>
       </div>
       <AdminTable
         rows={requests}
@@ -1151,42 +1403,59 @@ function WithdrawalRequestsPage({ requests, currency, runAction }) {
           {
             key: "actions",
             label: "Review",
-            render: (row) => (
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() =>
-                    runAction(
-                      "Approve withdrawal",
-                      "Approve withdrawal " + (row.reference || row.id) + "?",
-                      "withdrawal",
-                      row.id,
-                      "approved"
-                    )
-                  }
-                  className="text-xs font-bold text-emerald-300 hover:text-emerald-200"
-                >
-                  Approve
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    runAction(
-                      "Reject withdrawal",
-                      "Reject withdrawal " + (row.reference || row.id) + "?",
-                      "withdrawal",
-                      row.id,
-                      "rejected"
-                    )
-                  }
-                  className="text-xs font-bold text-rose-300 hover:text-rose-200"
-                >
-                  Reject
-                </button>
-              </div>
-            ),
+            render: (row) => {
+              const ref = row.reference || row.id;
+              return (
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRequest(row)}
+                    className="inline-flex items-center gap-1 rounded-md bg-cyan-600/20 px-2.5 py-1 text-xs font-bold text-cyan-200 ring-1 ring-cyan-500/30 hover:bg-cyan-600/30"
+                  >
+                    <Eye size={13} /> Review
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      runAction(
+                        "Approve withdrawal",
+                        "Approve withdrawal " + ref + "?",
+                        "withdrawal",
+                        row.id,
+                        "approved"
+                      )
+                    }
+                    className="text-xs font-bold text-emerald-300 hover:text-emerald-200"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      runAction(
+                        "Reject withdrawal",
+                        "Reject withdrawal " + ref + "?",
+                        "withdrawal",
+                        row.id,
+                        "rejected"
+                      )
+                    }
+                    className="text-xs font-bold text-rose-300 hover:text-rose-200"
+                  >
+                    Reject
+                  </button>
+                </div>
+              );
+            },
           },
         ]}
+      />
+
+      <WithdrawalReviewDialog
+        request={selectedRequest}
+        currency={currency}
+        onClose={() => setSelectedRequest(null)}
+        runAction={runAction}
       />
     </section>
   );
@@ -2035,7 +2304,7 @@ function AdminDashboard({
               {settings.platformName || "GROWTH ASSETS LIMITED"}
             </h1>
             <p className="mt-0.5 text-[9px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-              Admin portal
+              Growth Assets Admin Portal
             </p>
           </div>
         </div>
@@ -2108,7 +2377,7 @@ function AdminDashboard({
           <div className="mb-5 flex items-center justify-between border-b border-slate-700/50 pb-4">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-orange-300">
-                Admin Console
+                Growth Assets Console
               </p>
               <h2 className="mt-1 text-lg font-bold text-white">{activeItem.label}</h2>
             </div>
