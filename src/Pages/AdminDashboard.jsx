@@ -159,10 +159,17 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
       email: user.email || "",
       country: user.country || "",
       status: user.status || "active",
+      password: "",
+      usdtTrc20: user.usdt_trc20 || "",
+      usdtErc20: user.usdt_erc20 || "",
+      btcAddress: user.btc_address || "",
+      ethAddress: user.eth_address || "",
+      bnbAddress: user.bnb_address || "",
       amount: "",
       reason: "",
     };
   });
+  const [showPassword, setShowPassword] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -202,6 +209,7 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
     if (dialog.mode === "create") {
       payload = {
         fullName: values.fullName.trim(),
+        full_name: values.fullName.trim(),
         username: values.username.trim(),
         email: values.email.trim(),
         country: values.country.trim(),
@@ -211,15 +219,25 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
       payload = {
         userId: dialog.user.id,
         fullName: values.fullName.trim(),
+        full_name: values.fullName.trim(),
         username: values.username.trim(),
         email: values.email.trim(),
         country: values.country.trim(),
+        usdt_trc20: values.usdtTrc20.trim(),
+        usdt_erc20: values.usdtErc20.trim(),
+        btc_address: values.btcAddress.trim(),
+        eth_address: values.ethAddress.trim(),
+        bnb_address: values.bnbAddress.trim(),
       };
+      if (values.password.trim()) {
+        payload.password = values.password.trim();
+      }
     } else {
       payload = {
         userId: dialog.user.id,
         amount: Number(values.amount),
         reason: values.reason.trim(),
+        note: values.reason.trim(),
       };
     }
 
@@ -336,6 +354,112 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
                   className={fieldClass}
                 />
               </label>
+
+              {dialog.mode === "edit" && (
+                <div className="space-y-4 border-t border-slate-700/60 pt-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                    Wallet addresses
+                  </p>
+                  <label className="block text-xs font-semibold text-slate-300">
+                    USDT (TRC20)
+                    <input
+                      name="usdtTrc20"
+                      value={values.usdtTrc20}
+                      onChange={updateField}
+                      placeholder="T..."
+                      className={fieldClass}
+                    />
+                  </label>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold text-slate-300">
+                      USDT (ERC20)
+                      <input
+                        name="usdtErc20"
+                        value={values.usdtErc20}
+                        onChange={updateField}
+                        placeholder="0x..."
+                        className={fieldClass}
+                      />
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-300">
+                      Bitcoin (BTC)
+                      <input
+                        name="btcAddress"
+                        value={values.btcAddress}
+                        onChange={updateField}
+                        placeholder="bc1... or 1..."
+                        className={fieldClass}
+                      />
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-300">
+                      Ethereum (ETH)
+                      <input
+                        name="ethAddress"
+                        value={values.ethAddress}
+                        onChange={updateField}
+                        placeholder="0x..."
+                        className={fieldClass}
+                      />
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-300">
+                      BNB (BEP20)
+                      <input
+                        name="bnbAddress"
+                        value={values.bnbAddress}
+                        onChange={updateField}
+                        placeholder="0x..."
+                        className={fieldClass}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="border-t border-slate-700/60 pt-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="admin-edit-password"
+                        className="text-xs font-semibold text-slate-300"
+                      >
+                        Reset / default password
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setValues((current) => ({
+                            ...current,
+                            password: "GrowthPass#2026",
+                          }))
+                        }
+                        className="text-xs font-semibold text-orange-300 hover:text-orange-200"
+                      >
+                        Use default password
+                      </button>
+                    </div>
+                    <div className="relative mt-1.5">
+                      <input
+                        id="admin-edit-password"
+                        name="password"
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="new-password"
+                        value={values.password}
+                        onChange={updateField}
+                        placeholder="Leave blank to keep current password"
+                        className="h-10 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 pr-20 text-sm font-normal text-slate-100 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400 hover:text-white"
+                      >
+                        {showPassword ? "Hide" : "Show"}
+                      </button>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">
+                      Only changed when non-empty. Share any default password with the user so they can change it.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {dialog.mode === "create" && (
                 <>
                   <label className="block text-xs font-semibold text-slate-300">
@@ -1958,6 +2082,9 @@ function PaymentGatewaysPage({
 function SettingsPage({ settings, onSaveSettings }) {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [platformName, setPlatformName] = useState(
+    settings.platformName || settings.platform_name || "GROWTH ASSETS LIMITED"
+  );
   const [maintenanceMode, setMaintenanceMode] = useState(Boolean(settings.maintenanceMode));
   const [registrationsEnabled, setRegistrationsEnabled] = useState(
     settings.registrationsEnabled !== false
@@ -1966,6 +2093,9 @@ function SettingsPage({ settings, onSaveSettings }) {
   const [defaultCurrency, setDefaultCurrency] = useState(settings.defaultCurrency || "USD");
 
   useEffect(() => {
+    setPlatformName(
+      settings.platformName || settings.platform_name || "GROWTH ASSETS LIMITED"
+    );
     setMaintenanceMode(Boolean(settings.maintenanceMode));
     setRegistrationsEnabled(settings.registrationsEnabled !== false);
     setSupportEmail(settings.supportEmail || "");
@@ -1982,6 +2112,8 @@ function SettingsPage({ settings, onSaveSettings }) {
     try {
       setSaving(true);
       await onSaveSettings({
+        platformName: platformName.trim() || "GROWTH ASSETS LIMITED",
+        platform_name: platformName.trim() || "GROWTH ASSETS LIMITED",
         maintenanceMode,
         registrationsEnabled,
         supportEmail,
@@ -2005,6 +2137,16 @@ function SettingsPage({ settings, onSaveSettings }) {
         onSubmit={submit}
         className="max-w-3xl space-y-5 rounded-md border border-slate-700/50 bg-[#151f32] p-5 sm:p-7"
       >
+        <label className="block text-xs font-semibold text-slate-300">
+          Platform name
+          <input
+            type="text"
+            value={platformName}
+            onChange={(event) => setPlatformName(event.target.value)}
+            placeholder="GROWTH ASSETS LIMITED"
+            className={fieldClass}
+          />
+        </label>
         <label className="flex items-start justify-between gap-4 border-b border-slate-700/60 pb-4">
           <span>
             <span className="block text-sm font-semibold text-slate-100">Maintenance mode</span>
@@ -2109,10 +2251,9 @@ function AdminDashboard({
   const [userDialog, setUserDialog] = useState(null);
   const activeItem = sectionItems.find((item) => item.id === activeSection) || sectionItems[0];
 
+  const rawBrand = settings?.platformName || settings?.platform_name || "";
   const brandName =
-    settings?.platformName && !/growth/i.test(settings.platformName)
-      ? settings.platformName
-      : "GROWTH ASSETS LIMITED";
+    rawBrand && !/grove/i.test(rawBrand) ? rawBrand : "GROWTH ASSETS LIMITED";
 
   function runAction(title, description, kind, id, decision, callbackOverride) {
     let callback;
@@ -2189,11 +2330,12 @@ function AdminDashboard({
       const returnedUser =
         detail.result?.user ||
         (detail.result && typeof detail.result === "object" ? detail.result : null);
+      const { password: _omittedPassword, ...safePayload } = detail.payload;
       setUserUpdates((current) => ({
         ...current,
         [detail.payload.userId]: {
           ...current[detail.payload.userId],
-          ...(returnedUser || detail.payload),
+          ...(returnedUser || safePayload),
         },
       }));
     }
