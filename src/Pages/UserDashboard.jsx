@@ -193,6 +193,7 @@ function Feedback({ message }) {
 function DepositSuccessModal({
   open,
   onClose,
+  onOk,
   reference,
   amountLabel,
   paymentMethodName,
@@ -268,10 +269,10 @@ function DepositSuccessModal({
           </Link>
           <button
             type="button"
-            onClick={onClose}
-            className="inline-flex min-h-10 items-center justify-center rounded-md bg-emerald-600 px-5 text-xs font-bold uppercase text-slate-950 transition hover:bg-emerald-500"
+            onClick={onOk}
+            className="inline-flex min-h-10 items-center justify-center rounded-md bg-emerald-600 px-6 text-xs font-bold uppercase text-slate-950 transition hover:bg-emerald-500"
           >
-            Done
+            OK
           </button>
         </div>
       </div>
@@ -666,6 +667,7 @@ function DepositConfirmationPage({
   currency,
   onGetDeposit,
   onSubmitDepositHash,
+  navigate,
 }) {
   const [deposit, setDeposit] = useState(initialDeposit || null);
   const [transactionHash, setTransactionHash] = useState("");
@@ -966,6 +968,10 @@ function DepositConfirmationPage({
       <DepositSuccessModal
         open={successModalOpen}
         onClose={() => setSuccessModalOpen(false)}
+        onOk={() => {
+          setSuccessModalOpen(false);
+          navigate("/dashboard");
+        }}
         reference={recordedHash || deposit?.id || depositId}
         amountLabel={amountLabel}
         paymentMethodName={paymentMethodName}
@@ -1539,6 +1545,7 @@ function GrowthAssetsDashboard({
         currency={currency}
         onGetDeposit={onGetDeposit}
         onSubmitDepositHash={onSubmitDepositHash}
+        navigate={navigate}
       />
     );
   } else if (isDeposit) {
