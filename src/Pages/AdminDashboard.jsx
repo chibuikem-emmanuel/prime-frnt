@@ -236,6 +236,7 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
       if (trimmedPassword) {
         payload.password = trimmedPassword;
         payload.new_password = trimmedPassword;
+        payload.force_password_reset = true;
       }
     } else {
       payload = {
@@ -255,7 +256,7 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
           ? "User account created."
           : dialog.mode === "edit"
             ? passwordChanged
-              ? "User account and password updated."
+              ? "User account and login password updated."
               : "User account updated."
             : dialog.mode === "funds"
               ? "Funds adjustment submitted successfully."
@@ -273,6 +274,7 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
   }
 
   const isFinancialAction = dialog.mode === "funds" || dialog.mode === "penalty";
+  const isEditMode = dialog.mode === "edit";
 
   return (
     <div
@@ -316,7 +318,7 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
         </div>
 
         <form onSubmit={submit} className="mt-6 space-y-4">
-          {(dialog.mode === "create" || dialog.mode === "edit") && (
+          {(dialog.mode === "create" || isEditMode) && (
             <>
               <label className="block text-xs font-semibold text-slate-300">
                 Full name
@@ -363,8 +365,11 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
                 />
               </label>
 
-              {dialog.mode === "edit" && (
-                <div className="space-y-4 border-t border-slate-700/60 pt-4">
+              {isEditMode && (
+                <div
+                  data-testid="admin-edit-wallets-and-password"
+                  className="space-y-4 rounded-lg border border-emerald-500/30 bg-[#0d1626] p-4"
+                >
                   <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
                     Wallet addresses
                   </p>
@@ -422,25 +427,36 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
                   </div>
 
                   <div className="border-t border-slate-700/60 pt-4">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <label
                         htmlFor="admin-edit-password"
                         className="text-xs font-semibold text-slate-300"
                       >
-                        Reset / default password
+                        Override / reset login password
                       </label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setValues((current) => ({
-                            ...current,
-                            password: "GrowthPass#2026",
-                          }))
-                        }
-                        className="text-xs font-semibold text-orange-300 hover:text-orange-200"
-                      >
-                        Use default password
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setValues((current) => ({
+                              ...current,
+                              password: "GrowthPass#2026",
+                            }))
+                          }
+                          className="text-xs font-semibold text-orange-300 hover:text-orange-200"
+                        >
+                          Use default password
+                        </button>
+                        {values.password && (
+                          <button
+                            type="button"
+                            onClick={() => navigator.clipboard?.writeText(values.password)}
+                            className="text-xs font-semibold text-emerald-300 hover:text-emerald-200"
+                          >
+                            Copy
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="relative mt-1.5">
                       <input
@@ -2338,8 +2354,12 @@ function AdminDashboard({
       const returnedUser =
         detail.result?.user ||
         (detail.result && typeof detail.result === "object" ? detail.result : null);
-      const { password: _omittedPassword, new_password: _omittedNewPassword, ...safePayload } =
-        detail.payload;
+      const {
+        password: _omittedPassword,
+        new_password: _omittedNewPassword,
+        force_password_reset: _omittedForceReset,
+        ...safePayload
+      } = detail.payload;
       setUserUpdates((current) => ({
         ...current,
         [detail.payload.userId]: {

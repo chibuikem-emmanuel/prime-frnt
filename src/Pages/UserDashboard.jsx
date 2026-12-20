@@ -4,6 +4,7 @@ import {
   ArrowDownToLine,
   ArrowLeftRight,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   CircleDollarSign,
@@ -186,6 +187,95 @@ function Feedback({ message }) {
     >
       {message.text}
     </p>
+  );
+}
+
+function DepositSuccessModal({
+  open,
+  onClose,
+  reference,
+  amountLabel,
+  paymentMethodName,
+  status,
+}) {
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-[2px]"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="deposit-success-title"
+        className="w-full max-w-md rounded-xl border border-emerald-500/30 bg-[#151f32] p-6 shadow-2xl"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
+              <CheckCircle2 size={24} />
+            </span>
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-300">
+                Deposit saved
+              </p>
+              <h3 id="deposit-success-title" className="mt-0.5 text-lg font-bold text-white">
+                Submission successful
+              </h3>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close confirmation modal"
+            className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <p className="mt-4 text-sm leading-6 text-slate-300">
+          Your deposit details have been saved successfully. An administrator will review and approve your deposit shortly.
+        </p>
+
+        <dl className="mt-4 space-y-2 rounded-lg border border-slate-700/60 bg-[#101827] p-3.5 text-xs">
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-slate-400">Reference / Hash</dt>
+            <dd className="max-w-[220px] truncate font-mono text-slate-100">{reference || "—"}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-slate-400">Method</dt>
+            <dd className="font-semibold text-white">{paymentMethodName || "—"}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-slate-400">Amount</dt>
+            <dd className="font-mono font-semibold text-emerald-300">{amountLabel}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <dt className="text-slate-400">Status</dt>
+            <dd className="font-semibold uppercase text-amber-300">{status || "Pending review"}</dd>
+          </div>
+        </dl>
+
+        <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-end">
+          <Link
+            to="/transactions"
+            onClick={onClose}
+            className="inline-flex min-h-10 items-center justify-center rounded-md border border-slate-600 px-4 text-xs font-bold uppercase text-slate-200 transition hover:bg-slate-800"
+          >
+            View transactions
+          </Link>
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex min-h-10 items-center justify-center rounded-md bg-emerald-600 px-5 text-xs font-bold uppercase text-slate-950 transition hover:bg-emerald-500"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -561,7 +651,7 @@ function DepositPage({
             disabled={submitting || plans.length === 0 || paymentMethods.length === 0}
             className="inline-flex min-h-11 items-center justify-center rounded-md bg-emerald-600 px-5 text-sm font-bold uppercase text-slate-950 transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {submitting ? "Submitting…" : "Continue to payment details"}
+            {submitting ? "Submitting…" : "Confirm and proceed"}
           </button>
         </form>
       </section>
@@ -582,6 +672,7 @@ function DepositConfirmationPage({
   const [loading, setLoading] = useState(!initialDeposit);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [successModalOpen, setSuccessModalOpen] = useState(false);
 
   useEffect(() => {
     setDeposit(initialDeposit || null);
@@ -659,6 +750,9 @@ function DepositConfirmationPage({
     deposit?.reference ||
     "";
   const hashAlreadySubmitted = Boolean(recordedHash) || !onSubmitDepositHash;
+  const amountLabel = deposit
+    ? money(deposit.amount, deposit.currency || currency)
+    : money(0, currency);
 
   async function copyAddress() {
     if (!address || !navigator.clipboard) return;
@@ -684,8 +778,9 @@ function DepositConfirmationPage({
     if (!onSubmitDepositHash) {
       setFeedback({
         type: "success",
-        text: "Transaction hash was already recorded when your deposit was created.",
+        text: "Deposit saved. Admin will review and approve it.",
       });
+      setSuccessModalOpen(true);
       return;
     }
 
@@ -706,8 +801,9 @@ function DepositConfirmationPage({
       }));
       setFeedback({
         type: "success",
-        text: "Transaction hash saved and sent to the admin for review.",
+        text: "Deposit saved. Admin will review and approve it.",
       });
+      setSuccessModalOpen(true);
     } catch (error) {
       setFeedback({
         type: "error",
@@ -763,7 +859,7 @@ function DepositConfirmationPage({
                 ["Reference / Hash", recordedHash || deposit.id || depositId],
                 ["Investment plan", deposit.planName || deposit.plan_name || deposit.plan?.name || "—"],
                 ["Payment method", paymentMethodName],
-                ["Amount", money(deposit.amount, deposit.currency || currency)],
+                ["Amount", amountLabel],
               ].map(([label, value]) => (
                 <div
                   key={label}
@@ -813,16 +909,25 @@ function DepositConfirmationPage({
             <Feedback message={feedback} />
 
             {hashAlreadySubmitted ? (
-              <div className="mt-5 rounded-md border border-slate-700/60 bg-[#101827] p-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                  Transaction hash submitted
-                </p>
-                <p className="mt-2 break-all font-mono text-sm text-white">
-                  {recordedHash || "Hash received"}
-                </p>
-                <p className="mt-3 text-sm text-amber-300">
-                  Awaiting administrator review. The dashboard will update when the request is reviewed.
-                </p>
+              <div className="mt-5 flex flex-col gap-3 rounded-md border border-slate-700/60 bg-[#101827] p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                    Transaction hash submitted
+                  </p>
+                  <p className="mt-2 break-all font-mono text-sm text-white">
+                    {recordedHash || "Hash received"}
+                  </p>
+                  <p className="mt-2 text-sm text-amber-300">
+                    Awaiting administrator review and approval.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSuccessModalOpen(true)}
+                  className="inline-flex h-10 shrink-0 items-center justify-center rounded-md border border-emerald-500/40 px-4 text-xs font-bold uppercase text-emerald-300 transition hover:bg-emerald-500/10"
+                >
+                  View status modal
+                </button>
               </div>
             ) : (
               <form onSubmit={submitHash} className="mt-6 space-y-4">
@@ -847,16 +952,25 @@ function DepositConfirmationPage({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-emerald-600 px-5 text-sm font-bold uppercase text-slate-950 transition hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-emerald-600 px-6 text-sm font-bold uppercase text-slate-950 transition hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60"
                 >
                   <Check size={16} />
-                  {saving ? "Saving…" : "Save transaction hash"}
+                  {saving ? "Saving…" : "Save"}
                 </button>
               </form>
             )}
           </>
         )}
       </section>
+
+      <DepositSuccessModal
+        open={successModalOpen}
+        onClose={() => setSuccessModalOpen(false)}
+        reference={recordedHash || deposit?.id || depositId}
+        amountLabel={amountLabel}
+        paymentMethodName={paymentMethodName}
+        status={status}
+      />
     </div>
   );
 }
