@@ -499,10 +499,6 @@ function DepositPage({
     event.preventDefault();
     setFeedback(null);
     const cleanHash = transactionHash.trim();
-    if (!cleanHash) {
-      setFeedback({ type: "error", text: "Enter the transaction hash from your wallet." });
-      return;
-    }
     if (!onDeposit) {
       setFeedback({
         type: "error",
@@ -512,12 +508,15 @@ function DepositPage({
     }
     try {
       setSubmitting(true);
+      const selectedPlan = plans.find((plan) => String(plan.id) === String(planId));
       const result = await onDeposit({
         planId,
+        plan_id: planId,
         paymentMethod: method,
+        gateway: method,
         paymentGatewayId: selectedMethod?.id,
         amount: Number(amount),
-        transactionId: cleanHash,
+        ...(cleanHash ? { transactionId: cleanHash, transaction_id: cleanHash } : {}),
       });
       const deposit =
         result?.deposit ||
@@ -537,12 +536,13 @@ function DepositPage({
           "Your deposit service must return a deposit ID or reference before the details page can open."
         );
       }
-      const selectedPlan = plans.find((plan) => String(plan.id) === String(planId));
       const depositDetails = {
         ...deposit,
         paymentMethod: deposit.paymentMethod || deposit.gateway || method,
         paymentGatewayId: deposit.paymentGatewayId || selectedMethod?.id,
         planName: deposit.planName || deposit.plan_name || selectedPlan?.name,
+        daily_profit: deposit.daily_profit ?? selectedPlan?.daily_profit,
+        duration_days: deposit.duration_days ?? selectedPlan?.duration_days,
         amount: deposit.amount ?? Number(amount),
         currency: deposit.currency || currency,
         transaction_id: deposit.transaction_id || cleanHash,
@@ -567,10 +567,54 @@ function DepositPage({
       <SectionTitle>Make a Deposit</SectionTitle>
       <section className="rounded-md border border-slate-700/50 bg-[#151f32] p-5 sm:p-[26px]">
         <form onSubmit={submit} className="space-y-4">
-          {plans.length === 0 && (
+          {plans.length === 0 ? (
             <p className="rounded-md border border-slate-700/50 bg-[#101827] px-4 py-3 text-sm text-slate-400">
               No investment plans are currently available.
             </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {plans.map((plan) => {
+                const selected = String(plan.id) === String(planId);
+                return (
+                  <button
+                    key={plan.id}
+                    type="button"
+                    onClick={() => setPlanId(String(plan.id))}
+                    className={
+                      "rounded-md border p-4 text-left transition " +
+                      (selected
+                        ? "border-emerald-500 bg-[#101827] ring-1 ring-emerald-500"
+                        : "border-slate-700/60 bg-[#101827]/70 hover:border-slate-500")
+                    }
+                  >
+                    <p className="text-xs font-bold uppercase text-white">{plan.name}</p>
+                    {plan.daily_profit != null && plan.duration_days != null && (
+                      <p className="mt-1 text-xs font-bold text-emerald-400">
+                        {plan.daily_profit}% Daily for {plan.duration_days} days
+                      </p>
+                    )}
+                    <div className="mt-2 space-y-0.5 text-[11px] text-slate-400">
+                      {plan.min_deposit != null && (
+                        <p>
+                          Minimum:{" "}
+                          <span className="text-slate-200">
+                            {money(plan.min_deposit, currency)}
+                          </span>
+                        </p>
+                      )}
+                      {plan.max_deposit != null && (
+                        <p>
+                          Maximum:{" "}
+                          <span className="text-slate-200">
+                            {money(plan.max_deposit, currency)}
+                          </span>
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           )}
           <label className="block text-sm text-slate-400">
             Your Account Balance:
@@ -635,14 +679,13 @@ function DepositPage({
             />
           </label>
           <label className="block text-sm text-slate-400">
-            Transaction Hash:
+            Transaction Hash (optional on step 1):
             <input
               type="text"
               name="transactionHash"
               value={transactionHash}
               onChange={(event) => setTransactionHash(event.target.value)}
-              placeholder="Paste your wallet transaction hash"
-              required
+              placeholder="Paste hash now or on the confirmation page"
               className="mt-2 h-11 w-full rounded-md border border-slate-600 bg-[#101827] px-3 font-mono text-sm text-white outline-none placeholder:font-sans placeholder:text-slate-500 focus:border-emerald-500"
             />
           </label>
