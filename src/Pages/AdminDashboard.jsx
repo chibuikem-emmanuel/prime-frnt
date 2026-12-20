@@ -160,11 +160,11 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
       country: user.country || "",
       status: user.status || "active",
       password: "",
-      usdtTrc20: user.usdt_trc20 || "",
-      usdtErc20: user.usdt_erc20 || "",
-      btcAddress: user.btc_address || "",
-      ethAddress: user.eth_address || "",
-      bnbAddress: user.bnb_address || "",
+      usdtTrc20: user.usdt_trc20 ?? user.usdtTrc20 ?? "",
+      usdtErc20: user.usdt_erc20 ?? user.usdtErc20 ?? "",
+      btcAddress: user.btc_address ?? user.btcAddress ?? "",
+      ethAddress: user.eth_address ?? user.ethAddress ?? "",
+      bnbAddress: user.bnb_address ?? user.bnbAddress ?? "",
       amount: "",
       reason: "",
     };
@@ -206,6 +206,7 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
     }
 
     let payload;
+    let passwordChanged = false;
     if (dialog.mode === "create") {
       payload = {
         fullName: values.fullName.trim(),
@@ -216,8 +217,11 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
         status: values.status,
       };
     } else if (dialog.mode === "edit") {
+      const trimmedPassword = values.password.trim();
+      passwordChanged = Boolean(trimmedPassword);
       payload = {
         userId: dialog.user.id,
+        id: dialog.user.id,
         fullName: values.fullName.trim(),
         full_name: values.fullName.trim(),
         username: values.username.trim(),
@@ -229,12 +233,14 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
         eth_address: values.ethAddress.trim(),
         bnb_address: values.bnbAddress.trim(),
       };
-      if (values.password.trim()) {
-        payload.password = values.password.trim();
+      if (trimmedPassword) {
+        payload.password = trimmedPassword;
+        payload.new_password = trimmedPassword;
       }
     } else {
       payload = {
         userId: dialog.user.id,
+        id: dialog.user.id,
         amount: Number(values.amount),
         reason: values.reason.trim(),
         note: values.reason.trim(),
@@ -248,11 +254,13 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
         dialog.mode === "create"
           ? "User account created."
           : dialog.mode === "edit"
-            ? "User account updated."
+            ? passwordChanged
+              ? "User account and password updated."
+              : "User account updated."
             : dialog.mode === "funds"
               ? "Funds adjustment submitted successfully."
               : "Penalty submitted successfully.",
-        { mode: dialog.mode, payload, result }
+        { mode: dialog.mode, payload, result, passwordChanged }
       );
     } catch (requestError) {
       setError(
@@ -2330,7 +2338,8 @@ function AdminDashboard({
       const returnedUser =
         detail.result?.user ||
         (detail.result && typeof detail.result === "object" ? detail.result : null);
-      const { password: _omittedPassword, ...safePayload } = detail.payload;
+      const { password: _omittedPassword, new_password: _omittedNewPassword, ...safePayload } =
+        detail.payload;
       setUserUpdates((current) => ({
         ...current,
         [detail.payload.userId]: {
