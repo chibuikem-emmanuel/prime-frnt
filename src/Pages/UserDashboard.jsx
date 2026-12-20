@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 
 const DEFAULT_PAYMENT_METHODS = [];
+const ACCOUNT_BALANCE_METHOD = "Account Balance";
 
 function normalizePaymentMethod(method) {
   if (typeof method === "string") {
@@ -482,23 +483,44 @@ function DepositPage({
   navigate,
 }) {
   const [planId, setPlanId] = useState("");
-  const [method, setMethod] = useState(paymentMethods[0]?.name || "");
+  const [method, setMethod] = useState(
+    paymentMethods[0]?.name || ACCOUNT_BALANCE_METHOD
+  );
   const [amount, setAmount] = useState("");
   const [transactionHash, setTransactionHash] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const selectedMethod = paymentMethods.find((item) => item.name === method);
+  const isFromBalance = method === ACCOUNT_BALANCE_METHOD;
 
   useEffect(() => {
-    if (!paymentMethods.some((item) => item.name === method)) {
-      setMethod(paymentMethods[0]?.name || "");
+    if (
+      method !== ACCOUNT_BALANCE_METHOD &&
+      !paymentMethods.some((item) => item.name === method)
+    ) {
+      setMethod(paymentMethods[0]?.name || ACCOUNT_BALANCE_METHOD);
     }
   }, [paymentMethods, method]);
 
   async function submit(event) {
     event.preventDefault();
     setFeedback(null);
+    const numericAmount = Number(amount);
     const cleanHash = transactionHash.trim();
+
+    if (!numericAmount || numericAmount <= 0) {
+      setFeedback({ type: "error", text: "Enter a valid deposit amount." });
+      return;
+    }
+
+    if (isFromBalance && numericAmount > (Number(summary.balance) || 0)) {
+      setFeedback({
+        type: "error",
+        text: "Insufficient account balance for this deposit amount.",
+      });
+      return;
+    }
+
     if (!onDeposit) {
       setFeedback({
         type: "error",
@@ -506,6 +528,7 @@ function DepositPage({
       });
       return;
     }
+
     try {
       setSubmitting(true);
       const selectedPlan = plans.find((plan) => String(plan.id) === String(planId));
@@ -514,8 +537,8 @@ function DepositPage({
         plan_id: planId,
         paymentMethod: method,
         gateway: method,
-        paymentGatewayId: selectedMethod?.id,
-        amount: Number(amount),
+        paymentGatewayId: isFromBalance ? null : selectedMethod?.id,
+        amount: numericAmount,
         ...(cleanHash ? { transactionId: cleanHash, transaction_id: cleanHash } : {}),
       });
       const deposit =
@@ -532,6 +555,15 @@ function DepositPage({
         deposit?.reference ??
         deposit?.transaction_id;
       if (!depositId) {
+        if (isFromBalance) {
+          setFeedback({
+            type: "success",
+            text: result?.message || "Deposit from account balance submitted successfully!",
+          });
+          setAmount("");
+          setTransactionHash("");
+          return;
+        }
         throw new Error(
           "Your deposit service must return a deposit ID or reference before the details page can open."
         );
@@ -539,11 +571,13 @@ function DepositPage({
       const depositDetails = {
         ...deposit,
         paymentMethod: deposit.paymentMethod || deposit.gateway || method,
-        paymentGatewayId: deposit.paymentGatewayId || selectedMethod?.id,
+        paymentGatewayId: isFromBalance
+          ? null
+          : deposit.paymentGatewayId || selectedMethod?.id,
         planName: deposit.planName || deposit.plan_name || selectedPlan?.name,
         daily_profit: deposit.daily_profit ?? selectedPlan?.daily_profit,
         duration_days: deposit.duration_days ?? selectedPlan?.duration_days,
-        amount: deposit.amount ?? Number(amount),
+        amount: deposit.amount ?? numericAmount,
         currency: deposit.currency || currency,
         transaction_id: deposit.transaction_id || cleanHash,
         transactionHash: cleanHash,
@@ -651,12 +685,11 @@ function DepositPage({
               value={method}
               onChange={(event) => setMethod(event.target.value)}
               required
-              disabled={paymentMethods.length === 0}
-              className="mt-2 h-11 w-full appearance-none rounded-md border border-slate-600 bg-[#101827] px-3 text-sm text-white outline-none focus:border-emerald-500 disabled:opacity-50"
+              className="mt-2 h-11 w-full appearance-none rounded-md border border-slate-600 bg-[#101827] px-3 text-sm text-white outline-none focus:border-emerald-500"
             >
-              {paymentMethods.length === 0 && (
-                <option value="">No active payment methods</option>
-              )}
+              <option value={ACCOUNT_BALANCE_METHOD}>
+                Account Balance ({money(summary.balance, currency)})
+              </option>
               {paymentMethods.map((item) => (
                 <option key={item.id || item.name} value={item.name}>
                   {item.name}
@@ -678,24 +711,30 @@ function DepositPage({
               className="mt-2 h-11 w-full rounded-md border border-slate-600 bg-[#101827] px-3 text-sm text-white outline-none placeholder:text-slate-500 focus:border-emerald-500"
             />
           </label>
-          <label className="block text-sm text-slate-400">
-            Transaction Hash (optional on step 1):
-            <input
-              type="text"
-              name="transactionHash"
-              value={transactionHash}
-              onChange={(event) => setTransactionHash(event.target.value)}
-              placeholder="Paste hash now or on the confirmation page"
-              className="mt-2 h-11 w-full rounded-md border border-slate-600 bg-[#101827] px-3 font-mono text-sm text-white outline-none placeholder:font-sans placeholder:text-slate-500 focus:border-emerald-500"
-            />
-          </label>
+          {!isFromBalance && (
+            <label className="block text-sm text-slate-400">
+              Transaction Hash (optional on step 1):
+              <input
+                type="text"
+                name="transactionHash"
+                value={transactionHash}
+                onChange={(event) => setTransactionHash(event.target.value)}
+                placeholder="Paste hash now or on the confirmation page"
+                className="mt-2 h-11 w-full rounded-md border border-slate-600 bg-[#101827] px-3 font-mono text-sm text-white outline-none placeholder:font-sans placeholder:text-slate-500 focus:border-emerald-500"
+              />
+            </label>
+          )}
           <Feedback message={feedback} />
           <button
             type="submit"
-            disabled={submitting || plans.length === 0 || paymentMethods.length === 0}
+            disabled={submitting || plans.length === 0}
             className="inline-flex min-h-11 items-center justify-center rounded-md bg-emerald-600 px-5 text-sm font-bold uppercase text-slate-950 transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {submitting ? "Submitting…" : "Confirm and proceed"}
+            {submitting
+              ? "Submitting…"
+              : isFromBalance
+                ? "Invest from Balance"
+                : "Confirm and proceed"}
           </button>
         </form>
       </section>
@@ -961,7 +1000,9 @@ function DepositConfirmationPage({
                 </div>
               ) : (
                 <p className="mt-2 text-sm leading-6 text-amber-200">
-                  A payment address has not been configured for this method. Contact support before sending funds.
+                  {paymentMethodName === ACCOUNT_BALANCE_METHOD
+                    ? "This deposit uses your internal account balance. No external wallet transfer is needed."
+                    : "A payment address has not been configured for this method. Contact support before sending funds."}
                 </p>
               )}
               {(deposit.paymentInstructions || gateway?.instructions) && (
@@ -1075,7 +1116,7 @@ function WithdrawalPage({
     ? withdrawalBalances
     : [
         {
-          method: "Account Balance",
+          method: ACCOUNT_BALANCE_METHOD,
           available: summary.balance || 0,
           pending: summary.pendingWithdrawals || summary.pending_withdrawals || 0,
         },
