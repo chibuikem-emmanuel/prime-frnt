@@ -751,7 +751,8 @@ function DepositConfirmationPage({
     deposit?.transaction_id ||
     deposit?.reference ||
     "";
-  const hashAlreadySubmitted = Boolean(recordedHash) || !onSubmitDepositHash;
+  const hasSavedHash = Boolean(deposit?.hashSubmitted || deposit?.hash_submitted);
+  const hashAlreadySubmitted = hasSavedHash || !onSubmitDepositHash;
   const amountLabel = deposit
     ? money(deposit.amount, deposit.currency || currency)
     : money(0, currency);
@@ -798,6 +799,7 @@ function DepositConfirmationPage({
       setDeposit((current) => ({
         ...current,
         ...(updated || {}),
+        hashSubmitted: true,
         transactionHash: updated?.transactionHash || updated?.txHash || cleanHash,
         status: updated?.status || "Pending review",
       }));
@@ -832,12 +834,21 @@ function DepositConfirmationPage({
                 }
               }
             />
-            <Link
-              to="/deposit"
-              className="inline-flex min-h-10 items-center rounded-md bg-emerald-600 px-4 text-sm font-bold text-slate-950 transition hover:bg-emerald-500"
-            >
-              Back to deposit
-            </Link>
+            <div className="flex flex-wrap gap-3">
+              <Link
+                to="/deposit"
+                className="inline-flex min-h-10 items-center rounded-md bg-emerald-600 px-4 text-sm font-bold text-slate-950 transition hover:bg-emerald-500"
+              >
+                Back to deposit
+              </Link>
+              <button
+                type="button"
+                onClick={() => navigate("/dashboard")}
+                className="inline-flex min-h-10 items-center rounded-md border border-slate-600 px-4 text-sm font-bold uppercase text-slate-200 transition hover:bg-slate-800"
+              >
+                OK
+              </button>
+            </div>
           </div>
         ) : (
           <>
@@ -851,9 +862,18 @@ function DepositConfirmationPage({
                   Send the exact amount using the payment details below. Your deposit will remain pending until an administrator reviews it.
                 </p>
               </div>
-              <span className="inline-flex w-fit rounded-full bg-amber-500/10 px-3 py-1.5 text-xs font-semibold uppercase text-amber-300">
-                {status}
-              </span>
+              <div className="flex items-center gap-2.5">
+                <span className="inline-flex w-fit rounded-full bg-amber-500/10 px-3 py-1.5 text-xs font-semibold uppercase text-amber-300">
+                  {status}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate("/dashboard")}
+                  className="inline-flex h-9 items-center justify-center rounded-md bg-emerald-600 px-4 text-xs font-bold uppercase text-slate-950 transition hover:bg-emerald-500"
+                >
+                  OK
+                </button>
+              </div>
             </div>
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -923,13 +943,22 @@ function DepositConfirmationPage({
                     Awaiting administrator review and approval.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSuccessModalOpen(true)}
-                  className="inline-flex h-10 shrink-0 items-center justify-center rounded-md border border-emerald-500/40 px-4 text-xs font-bold uppercase text-emerald-300 transition hover:bg-emerald-500/10"
-                >
-                  View status modal
-                </button>
+                <div className="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSuccessModalOpen(true)}
+                    className="inline-flex h-10 shrink-0 items-center justify-center rounded-md border border-emerald-500/40 px-4 text-xs font-bold uppercase text-emerald-300 transition hover:bg-emerald-500/10"
+                  >
+                    View status modal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/dashboard")}
+                    className="inline-flex h-10 shrink-0 items-center justify-center rounded-md bg-emerald-600 px-5 text-xs font-bold uppercase text-slate-950 transition hover:bg-emerald-500"
+                  >
+                    OK
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={submitHash} className="mt-6 space-y-4">
@@ -951,14 +980,23 @@ function DepositConfirmationPage({
                 <p className="text-xs leading-5 text-slate-500">
                   Only submit a hash after the payment is broadcast. Do not send your wallet password or recovery phrase.
                 </p>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-emerald-600 px-6 text-sm font-bold uppercase text-slate-950 transition hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60"
-                >
-                  <Check size={16} />
-                  {saving ? "Saving…" : "Save"}
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-emerald-600 px-6 text-sm font-bold uppercase text-slate-950 transition hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    <Check size={16} />
+                    {saving ? "Saving…" : "Save"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/dashboard")}
+                    className="inline-flex min-h-11 items-center justify-center rounded-md border border-slate-600 px-5 text-sm font-bold uppercase text-slate-200 transition hover:bg-slate-800"
+                  >
+                    OK
+                  </button>
+                </div>
               </form>
             )}
           </>
