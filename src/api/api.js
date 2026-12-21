@@ -11,6 +11,17 @@ export const API_BASE = CLEAN_BASE.endsWith("/api")
 
 const ACCESS_KEY = "access_token";
 const REFRESH_KEY = "refresh_token";
+const ACCOUNT_BALANCE_METHOD = "Account Balance";
+
+function isAccountBalanceMethod(methodName) {
+  const normalized = String(methodName || "").trim().toLowerCase();
+  return (
+    normalized === ACCOUNT_BALANCE_METHOD.toLowerCase() ||
+    normalized === "account_balance" ||
+    normalized === "balance"
+  );
+}
+
 // ============================================================================
 // 1. TOKEN & RESPONSE UTILITIES
 // ============================================================================
@@ -388,20 +399,31 @@ export const userInvestmentsApi = {
     paymentGatewayId,
     amount,
     transactionId,
+    skipTransactionHash = false,
   }) {
+    const isBalanceDeposit =
+      Boolean(skipTransactionHash) || isAccountBalanceMethod(paymentMethod);
     const cleanHash = String(transactionId || "").trim();
-    if (!cleanHash) {
+
+    if (!isBalanceDeposit && !cleanHash) {
       throw new Error("Please enter your transaction hash.");
     }
+
+    const normalizedGateway = isBalanceDeposit
+      ? ACCOUNT_BALANCE_METHOD
+      : paymentMethod;
 
     const res = await apiRequest("/investments/deposit/", {
       method: "POST",
       body: JSON.stringify({
-        gateway: paymentMethod,
+        gateway: normalizedGateway,
+        payment_method: normalizedGateway,
         plan_id: planId || null,
-        gateway_id: paymentGatewayId || null,
+        gateway_id: isBalanceDeposit ? null : paymentGatewayId || null,
         amount,
-        transaction_id: cleanHash,
+        ...(isBalanceDeposit
+          ? { skip_transaction_hash: true, transaction_id: null }
+          : { transaction_id: cleanHash }),
       }),
     });
 
@@ -411,13 +433,19 @@ export const userInvestmentsApi = {
     }
 
     const resolvedId = data.deposit_id ?? data.id ?? data.deposit?.id;
+    const reference =
+      data.transaction_id ||
+      data.reference ||
+      cleanHash ||
+      (resolvedId ? `BALANCE-${resolvedId}` : "BALANCE-INVEST");
+
     return {
       ...data,
       id: resolvedId,
       depositId: resolvedId,
-      reference: data.transaction_id || cleanHash,
-      transaction_id: data.transaction_id || cleanHash,
-      transactionHash: cleanHash,
+      reference,
+      transaction_id: isBalanceDeposit ? "" : data.transaction_id || cleanHash,
+      transactionHash: isBalanceDeposit ? "" : cleanHash,
     };
   },
 
