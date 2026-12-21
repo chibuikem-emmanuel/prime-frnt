@@ -31,6 +31,7 @@ import {
   handleUpdatePaymentGateway,
   handleUpdateUser,
   handleWithdrawalDecision,
+  investInPlan,
   loadAdminAnalytics,
   logoutUser,
   parseResponseBody,
@@ -41,6 +42,24 @@ import {
 
 function HomePage() {
   return <Home />;
+}
+
+function isAccountBalanceSelection(payload) {
+  if (Boolean(payload?.skipTransactionHash ?? payload?.skip_transaction_hash)) {
+    return true;
+  }
+  const rawMethod = String(
+    payload?.paymentMethod ?? payload?.payment_method ?? payload?.gateway ?? ""
+  )
+    .trim()
+    .toLowerCase();
+  return (
+    rawMethod === "account balance" ||
+    rawMethod === "account_balance" ||
+    rawMethod === "balance" ||
+    rawMethod.startsWith("account balance") ||
+    rawMethod.includes("balance")
+  );
 }
 
 function App() {
@@ -203,7 +222,55 @@ function App() {
   }
 
   async function onUserDeposit(payload) {
-    const result = await submitUserDeposit(payload);
+    const rawMethod = String(
+      payload?.paymentMethod ?? payload?.payment_method ?? payload?.gateway ?? ""
+    ).trim();
+    const isBalance = isAccountBalanceSelection(payload);
+    const planId = payload?.planId ?? payload?.plan_id ?? null;
+    const numericAmount = Number(payload?.amount);
+
+    if (isBalance) {
+      if (!planId) {
+        throw new Error("Please select an investment plan.");
+      }
+
+      const investData = await investInPlan({
+        planId,
+        amount: numericAmount,
+        paymentMethod: "Account Balance",
+      });
+
+      await refreshUserArea();
+
+      const resolvedId =
+        investData?.active_investment_id ??
+        investData?.deposit_id ??
+        investData?.id ??
+        null;
+
+      return {
+        ...investData,
+        id: resolvedId,
+        depositId: resolvedId,
+        reference:
+          investData?.transaction_id ||
+          investData?.reference ||
+          (resolvedId ? `BALANCE-${resolvedId}` : "BALANCE-INVEST"),
+        paymentMethod: "Account Balance",
+        gateway: "Account Balance",
+        amount: numericAmount,
+        status: investData?.status || "ACTIVE",
+        transaction_id: "",
+        transactionHash: "",
+      };
+    }
+
+    const result = await submitUserDeposit({
+      ...payload,
+      paymentMethod: rawMethod,
+      gateway: rawMethod,
+      amount: numericAmount,
+    });
     await refreshUserArea();
     return result;
   }

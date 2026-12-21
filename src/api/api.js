@@ -24,6 +24,12 @@ function isAccountBalanceMethod(methodName) {
   );
 }
 
+function generateClientTxRef(prefix = "TX") {
+  const rand = Math.random().toString(36).slice(2, 8).toUpperCase();
+  const stamp = Date.now().toString(36).slice(-4).toUpperCase();
+  return `${prefix}-${stamp}${rand}`;
+}
+
 // ============================================================================
 // 1. TOKEN & RESPONSE UTILITIES
 // ============================================================================
@@ -397,11 +403,12 @@ export const userInvestmentsApi = {
 
   async submitDeposit(payload = {}) {
     const planId = payload.planId ?? payload.plan_id ?? null;
-    const paymentMethod =
-      payload.paymentMethod ?? payload.payment_method ?? payload.gateway ?? "";
+    const paymentMethod = String(
+      payload.paymentMethod ?? payload.payment_method ?? payload.gateway ?? ""
+    ).trim();
     const paymentGatewayId =
       payload.paymentGatewayId ?? payload.gateway_id ?? null;
-    const amount = payload.amount;
+    const amount = Number(payload.amount);
     const transactionId =
       payload.transactionId ??
       payload.transaction_id ??
@@ -415,53 +422,51 @@ export const userInvestmentsApi = {
       skipTransactionHash || isAccountBalanceMethod(paymentMethod);
     const cleanHash = String(transactionId || "").trim();
 
-    // Route internal Account Balance investments to /investments/invest/ so no hash is needed.
-    if (isBalanceDeposit && planId) {
+    if (isBalanceDeposit) {
+      if (!planId) {
+        throw new Error("Please select an investment plan.");
+      }
+
       const investData = await userInvestmentsApi.investInPlan({
         planId,
         amount,
         paymentMethod: ACCOUNT_BALANCE_METHOD,
       });
+
       const resolvedId =
-        investData.active_investment_id ??
-        investData.deposit_id ??
-        investData.id ??
+        investData?.active_investment_id ??
+        investData?.deposit_id ??
+        investData?.id ??
         null;
+
       return {
         ...investData,
         id: resolvedId,
         depositId: resolvedId,
         reference:
-          investData.transaction_id ||
-          investData.reference ||
+          investData?.transaction_id ||
+          investData?.reference ||
           (resolvedId ? `BALANCE-${resolvedId}` : "BALANCE-INVEST"),
         paymentMethod: ACCOUNT_BALANCE_METHOD,
         gateway: ACCOUNT_BALANCE_METHOD,
-        status: investData.status || "APPROVED",
+        amount,
+        status: investData?.status || "ACTIVE",
         transaction_id: "",
         transactionHash: "",
       };
     }
 
-    if (!isBalanceDeposit && !cleanHash) {
-      throw new Error("Please enter your transaction hash.");
-    }
-
-    const normalizedGateway = isBalanceDeposit
-      ? ACCOUNT_BALANCE_METHOD
-      : paymentMethod;
+    const txRefForBackend = cleanHash || generateClientTxRef("DEP");
 
     const res = await apiRequest("/investments/deposit/", {
       method: "POST",
       body: JSON.stringify({
-        gateway: normalizedGateway,
-        payment_method: normalizedGateway,
+        gateway: paymentMethod || "USDT TRC20",
+        payment_method: paymentMethod || "USDT TRC20",
         plan_id: planId,
-        gateway_id: isBalanceDeposit ? null : paymentGatewayId,
+        gateway_id: paymentGatewayId,
         amount,
-        ...(isBalanceDeposit
-          ? { skip_transaction_hash: true, transaction_id: null }
-          : { transaction_id: cleanHash }),
+        transaction_id: txRefForBackend,
       }),
     });
 
@@ -470,20 +475,20 @@ export const userInvestmentsApi = {
       throw new Error(extractErrorMessage(data, "Deposit request failed."));
     }
 
-    const resolvedId = data.deposit_id ?? data.id ?? data.deposit?.id;
+    const resolvedId = data?.deposit_id ?? data?.id ?? data?.deposit?.id;
     const reference =
-      data.transaction_id ||
-      data.reference ||
+      data?.transaction_id ||
+      data?.reference ||
       cleanHash ||
-      (resolvedId ? `BALANCE-${resolvedId}` : "BALANCE-INVEST");
+      txRefForBackend;
 
     return {
       ...data,
       id: resolvedId,
       depositId: resolvedId,
       reference,
-      transaction_id: isBalanceDeposit ? "" : data.transaction_id || cleanHash,
-      transactionHash: isBalanceDeposit ? "" : cleanHash,
+      transaction_id: data?.transaction_id || txRefForBackend,
+      transactionHash: cleanHash,
     };
   },
 
