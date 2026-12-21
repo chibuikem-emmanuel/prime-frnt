@@ -18,7 +18,9 @@ function isAccountBalanceMethod(methodName) {
   return (
     normalized === ACCOUNT_BALANCE_METHOD.toLowerCase() ||
     normalized === "account_balance" ||
-    normalized === "balance"
+    normalized === "balance" ||
+    normalized.startsWith("account balance") ||
+    normalized.includes("balance")
   );
 }
 
@@ -393,17 +395,53 @@ export const userInvestmentsApi = {
     return data;
   },
 
-  async submitDeposit({
-    planId,
-    paymentMethod,
-    paymentGatewayId,
-    amount,
-    transactionId,
-    skipTransactionHash = false,
-  }) {
+  async submitDeposit(payload = {}) {
+    const planId = payload.planId ?? payload.plan_id ?? null;
+    const paymentMethod =
+      payload.paymentMethod ?? payload.payment_method ?? payload.gateway ?? "";
+    const paymentGatewayId =
+      payload.paymentGatewayId ?? payload.gateway_id ?? null;
+    const amount = payload.amount;
+    const transactionId =
+      payload.transactionId ??
+      payload.transaction_id ??
+      payload.transactionHash ??
+      "";
+    const skipTransactionHash = Boolean(
+      payload.skipTransactionHash ?? payload.skip_transaction_hash
+    );
+
     const isBalanceDeposit =
-      Boolean(skipTransactionHash) || isAccountBalanceMethod(paymentMethod);
+      skipTransactionHash || isAccountBalanceMethod(paymentMethod);
     const cleanHash = String(transactionId || "").trim();
+
+    // Route internal Account Balance investments to /investments/invest/ so no hash is needed.
+    if (isBalanceDeposit && planId) {
+      const investData = await userInvestmentsApi.investInPlan({
+        planId,
+        amount,
+        paymentMethod: ACCOUNT_BALANCE_METHOD,
+      });
+      const resolvedId =
+        investData.active_investment_id ??
+        investData.deposit_id ??
+        investData.id ??
+        null;
+      return {
+        ...investData,
+        id: resolvedId,
+        depositId: resolvedId,
+        reference:
+          investData.transaction_id ||
+          investData.reference ||
+          (resolvedId ? `BALANCE-${resolvedId}` : "BALANCE-INVEST"),
+        paymentMethod: ACCOUNT_BALANCE_METHOD,
+        gateway: ACCOUNT_BALANCE_METHOD,
+        status: investData.status || "APPROVED",
+        transaction_id: "",
+        transactionHash: "",
+      };
+    }
 
     if (!isBalanceDeposit && !cleanHash) {
       throw new Error("Please enter your transaction hash.");
@@ -418,8 +456,8 @@ export const userInvestmentsApi = {
       body: JSON.stringify({
         gateway: normalizedGateway,
         payment_method: normalizedGateway,
-        plan_id: planId || null,
-        gateway_id: isBalanceDeposit ? null : paymentGatewayId || null,
+        plan_id: planId,
+        gateway_id: isBalanceDeposit ? null : paymentGatewayId,
         amount,
         ...(isBalanceDeposit
           ? { skip_transaction_hash: true, transaction_id: null }

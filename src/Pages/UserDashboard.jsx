@@ -36,7 +36,9 @@ function isAccountBalanceMethod(methodName) {
   return (
     normalized === ACCOUNT_BALANCE_METHOD.toLowerCase() ||
     normalized === "account_balance" ||
-    normalized === "balance"
+    normalized === "balance" ||
+    normalized.startsWith("account balance") ||
+    normalized.includes("balance")
   );
 }
 
@@ -230,7 +232,7 @@ function DepositSuccessModal({
             </span>
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-300">
-                Deposit saved
+                {isFromBalance ? "Plan activated" : "Deposit saved"}
               </p>
               <h3 id="deposit-success-title" className="mt-0.5 text-lg font-bold text-white">
                 Submission successful
@@ -248,7 +250,9 @@ function DepositSuccessModal({
         </div>
 
         <p className="mt-4 text-sm leading-6 text-slate-300">
-          Your deposit details have been saved successfully. An administrator will review and approve your deposit shortly.
+          {isFromBalance
+            ? "Your investment plan has been activated from your Account Balance. No transaction hash is required."
+            : "Your deposit details have been saved successfully. An administrator will review and approve your deposit shortly."}
         </p>
 
         <dl className="mt-4 space-y-2 rounded-lg border border-slate-700/60 bg-[#101827] p-3.5 text-xs">
@@ -266,7 +270,14 @@ function DepositSuccessModal({
           </div>
           <div className="flex items-center justify-between gap-3">
             <dt className="text-slate-400">Status</dt>
-            <dd className="font-semibold uppercase text-amber-300">{status || "Pending review"}</dd>
+            <dd
+              className={
+                "font-semibold uppercase " +
+                (isFromBalance ? "text-emerald-300" : "text-amber-300")
+              }
+            >
+              {status || (isFromBalance ? "Active" : "Pending review")}
+            </dd>
           </div>
         </dl>
 
@@ -500,6 +511,7 @@ function DepositPage({
   const [transactionHash, setTransactionHash] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [balanceSuccess, setBalanceSuccess] = useState(null);
   const selectedMethod = paymentMethods.find((item) => item.name === method);
   const isFromBalance = isAccountBalanceMethod(method);
 
@@ -549,6 +561,7 @@ function DepositPage({
         gateway: isFromBalance ? ACCOUNT_BALANCE_METHOD : method,
         paymentGatewayId: isFromBalance ? null : selectedMethod?.id,
         amount: numericAmount,
+        skipTransactionHash: isFromBalance,
       };
       if (!isFromBalance && cleanHash) {
         payload.transactionId = cleanHash;
@@ -556,6 +569,25 @@ function DepositPage({
       }
 
       const result = await onDeposit(payload);
+
+      if (isFromBalance) {
+        const ref =
+          result?.reference ||
+          (result?.active_investment_id
+            ? `BALANCE-${result.active_investment_id}`
+            : result?.id
+              ? `BALANCE-${result.id}`
+              : "BALANCE-INVEST");
+        setAmount("");
+        setTransactionHash("");
+        setBalanceSuccess({
+          reference: ref,
+          amountLabel: money(result?.amount ?? numericAmount, result?.currency || currency),
+          status: String(result?.status || "Active"),
+        });
+        return;
+      }
+
       const deposit =
         result?.deposit ||
         result?.transaction ||
@@ -570,38 +602,21 @@ function DepositPage({
         deposit?.reference ??
         deposit?.transaction_id;
       if (!depositId) {
-        if (isFromBalance) {
-          setFeedback({
-            type: "success",
-            text: result?.message || "Deposit from account balance submitted successfully!",
-          });
-          setAmount("");
-          setTransactionHash("");
-          return;
-        }
         throw new Error(
           "Your deposit service must return a deposit ID or reference before the details page can open."
         );
       }
       const depositDetails = {
         ...deposit,
-        paymentMethod: isFromBalance
-          ? ACCOUNT_BALANCE_METHOD
-          : deposit.paymentMethod || deposit.gateway || method,
-        paymentGatewayId: isFromBalance
-          ? null
-          : deposit.paymentGatewayId || selectedMethod?.id,
+        paymentMethod: deposit.paymentMethod || deposit.gateway || method,
+        paymentGatewayId: deposit.paymentGatewayId || selectedMethod?.id,
         planName: deposit.planName || deposit.plan_name || selectedPlan?.name,
         daily_profit: deposit.daily_profit ?? selectedPlan?.daily_profit,
         duration_days: deposit.duration_days ?? selectedPlan?.duration_days,
         amount: deposit.amount ?? numericAmount,
         currency: deposit.currency || currency,
-        ...(isFromBalance
-          ? { transaction_id: "", transactionHash: "" }
-          : {
-              transaction_id: deposit.transaction_id || cleanHash,
-              transactionHash: cleanHash,
-            }),
+        transaction_id: deposit.transaction_id || cleanHash,
+        transactionHash: cleanHash,
       };
       navigate(`/deposit/confirm/${encodeURIComponent(depositId)}`, {
         state: { deposit: depositDetails },
@@ -765,6 +780,20 @@ function DepositPage({
           </button>
         </form>
       </section>
+
+      <DepositSuccessModal
+        open={Boolean(balanceSuccess)}
+        onClose={() => setBalanceSuccess(null)}
+        onOk={() => {
+          setBalanceSuccess(null);
+          navigate("/dashboard");
+        }}
+        reference={balanceSuccess?.reference}
+        amountLabel={balanceSuccess?.amountLabel}
+        paymentMethodName={ACCOUNT_BALANCE_METHOD}
+        status={balanceSuccess?.status}
+        isFromBalance
+      />
     </div>
   );
 }
