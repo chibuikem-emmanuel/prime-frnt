@@ -1846,7 +1846,7 @@ function GrowthAssetsDashboard({
             >
               <LogOut size={18} />
               <span className="hidden sm:inline">Logout</span>
-            </Link>
+            </button>
           )}
         </div>
       </header>
