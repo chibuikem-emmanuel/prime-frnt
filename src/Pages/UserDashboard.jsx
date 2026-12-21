@@ -501,6 +501,7 @@ function DepositPage({
   paymentMethods,
   currency,
   onDeposit,
+  onInvestFromBalance,
   navigate,
 }) {
   const [planId, setPlanId] = useState("");
@@ -528,7 +529,6 @@ function DepositPage({
     event.preventDefault();
     setFeedback(null);
     const numericAmount = Number(amount);
-    const cleanHash = isFromBalance ? "" : transactionHash.trim();
 
     if (!numericAmount || numericAmount <= 0) {
       setFeedback({ type: "error", text: "Enter a valid deposit amount." });
@@ -543,7 +543,8 @@ function DepositPage({
       return;
     }
 
-    if (!onDeposit) {
+    const handler = isFromBalance ? onInvestFromBalance || onDeposit : onDeposit;
+    if (!handler) {
       setFeedback({
         type: "error",
         text: "Connect this form to your deposit service before accepting requests.",
@@ -554,23 +555,19 @@ function DepositPage({
     try {
       setSubmitting(true);
       const selectedPlan = plans.find((plan) => String(plan.id) === String(planId));
-      const payload = {
-        planId,
-        plan_id: planId,
-        paymentMethod: isFromBalance ? ACCOUNT_BALANCE_METHOD : method,
-        gateway: isFromBalance ? ACCOUNT_BALANCE_METHOD : method,
-        paymentGatewayId: isFromBalance ? null : selectedMethod?.id,
-        amount: numericAmount,
-        skipTransactionHash: isFromBalance,
-      };
-      if (!isFromBalance && cleanHash) {
-        payload.transactionId = cleanHash;
-        payload.transaction_id = cleanHash;
-      }
-
-      const result = await onDeposit(payload);
 
       if (isFromBalance) {
+        const balancePayload = {
+          planId,
+          plan_id: planId,
+          paymentMethod: ACCOUNT_BALANCE_METHOD,
+          gateway: ACCOUNT_BALANCE_METHOD,
+          paymentGatewayId: null,
+          amount: numericAmount,
+          skipTransactionHash: true,
+        };
+
+        const result = await handler(balancePayload);
         const ref =
           result?.reference ||
           (result?.active_investment_id
@@ -587,6 +584,23 @@ function DepositPage({
         });
         return;
       }
+
+      const cleanHash = transactionHash.trim();
+      const payload = {
+        planId,
+        plan_id: planId,
+        paymentMethod: method,
+        gateway: method,
+        paymentGatewayId: selectedMethod?.id,
+        amount: numericAmount,
+        skipTransactionHash: false,
+      };
+      if (cleanHash) {
+        payload.transactionId = cleanHash;
+        payload.transaction_id = cleanHash;
+      }
+
+      const result = await handler(payload);
 
       const deposit =
         result?.deposit ||
@@ -1727,6 +1741,7 @@ function GrowthAssetsDashboard({
   currency = "USD",
   onUpdate,
   onDeposit,
+  onInvestFromBalance,
   onGetDeposit,
   onSubmitDepositHash,
   onWithdraw,
@@ -1792,6 +1807,7 @@ function GrowthAssetsDashboard({
         paymentMethods={availablePaymentMethods}
         currency={currency}
         onDeposit={onDeposit}
+        onInvestFromBalance={onInvestFromBalance}
         navigate={navigate}
       />
     );
