@@ -199,6 +199,7 @@ function DepositSuccessModal({
   amountLabel,
   paymentMethodName,
   status,
+  isFromBalance = false,
 }) {
   if (!open) return null;
 
@@ -243,7 +244,7 @@ function DepositSuccessModal({
 
         <dl className="mt-4 space-y-2 rounded-lg border border-slate-700/60 bg-[#101827] p-3.5 text-xs">
           <div className="flex items-center justify-between gap-3">
-            <dt className="text-slate-400">Reference / Hash</dt>
+            <dt className="text-slate-400">{isFromBalance ? "Reference" : "Reference / Hash"}</dt>
             <dd className="max-w-[220px] truncate font-mono text-slate-100">{reference || "—"}</dd>
           </div>
           <div className="flex items-center justify-between gap-3">
@@ -506,7 +507,7 @@ function DepositPage({
     event.preventDefault();
     setFeedback(null);
     const numericAmount = Number(amount);
-    const cleanHash = transactionHash.trim();
+    const cleanHash = isFromBalance ? "" : transactionHash.trim();
 
     if (!numericAmount || numericAmount <= 0) {
       setFeedback({ type: "error", text: "Enter a valid deposit amount." });
@@ -532,15 +533,20 @@ function DepositPage({
     try {
       setSubmitting(true);
       const selectedPlan = plans.find((plan) => String(plan.id) === String(planId));
-      const result = await onDeposit({
+      const payload = {
         planId,
         plan_id: planId,
         paymentMethod: method,
         gateway: method,
         paymentGatewayId: isFromBalance ? null : selectedMethod?.id,
         amount: numericAmount,
-        ...(cleanHash ? { transactionId: cleanHash, transaction_id: cleanHash } : {}),
-      });
+      };
+      if (!isFromBalance && cleanHash) {
+        payload.transactionId = cleanHash;
+        payload.transaction_id = cleanHash;
+      }
+
+      const result = await onDeposit(payload);
       const deposit =
         result?.deposit ||
         result?.transaction ||
@@ -579,8 +585,12 @@ function DepositPage({
         duration_days: deposit.duration_days ?? selectedPlan?.duration_days,
         amount: deposit.amount ?? numericAmount,
         currency: deposit.currency || currency,
-        transaction_id: deposit.transaction_id || cleanHash,
-        transactionHash: cleanHash,
+        ...(isFromBalance
+          ? {}
+          : {
+              transaction_id: deposit.transaction_id || cleanHash,
+              transactionHash: cleanHash,
+            }),
       };
       navigate(`/deposit/confirm/${encodeURIComponent(depositId)}`, {
         state: { deposit: depositDetails },
@@ -683,7 +693,13 @@ function DepositPage({
             <select
               name="paymentMethod"
               value={method}
-              onChange={(event) => setMethod(event.target.value)}
+              onChange={(event) => {
+                const nextMethod = event.target.value;
+                setMethod(nextMethod);
+                if (nextMethod === ACCOUNT_BALANCE_METHOD) {
+                  setTransactionHash("");
+                }
+              }}
               required
               className="mt-2 h-11 w-full appearance-none rounded-md border border-slate-600 bg-[#101827] px-3 text-sm text-white outline-none focus:border-emerald-500"
             >
@@ -760,11 +776,19 @@ function DepositConfirmationPage({
 
   useEffect(() => {
     setDeposit(initialDeposit || null);
+    const initialMethod =
+      initialDeposit?.paymentMethod ||
+      initialDeposit?.method ||
+      initialDeposit?.gatewayName ||
+      initialDeposit?.gateway ||
+      "";
     setTransactionHash(
-      initialDeposit?.transactionHash ||
-        initialDeposit?.txHash ||
-        initialDeposit?.transaction_id ||
-        ""
+      initialMethod === ACCOUNT_BALANCE_METHOD
+        ? ""
+        : initialDeposit?.transactionHash ||
+            initialDeposit?.txHash ||
+            initialDeposit?.transaction_id ||
+            ""
     );
   }, [initialDeposit, depositId]);
 
@@ -787,8 +811,16 @@ function DepositConfirmationPage({
           result?.data ||
           result;
         setDeposit(loaded || null);
+        const loadedMethod =
+          loaded?.paymentMethod ||
+          loaded?.method ||
+          loaded?.gatewayName ||
+          loaded?.gateway ||
+          "";
         setTransactionHash(
-          loaded?.transactionHash || loaded?.txHash || loaded?.transaction_id || ""
+          loadedMethod === ACCOUNT_BALANCE_METHOD
+            ? ""
+            : loaded?.transactionHash || loaded?.txHash || loaded?.transaction_id || ""
         );
       })
       .catch((error) => {
@@ -810,29 +842,32 @@ function DepositConfirmationPage({
 
   const paymentMethodName =
     deposit?.paymentMethod || deposit?.method || deposit?.gatewayName || deposit?.gateway || "—";
+  const isFromBalance = paymentMethodName === ACCOUNT_BALANCE_METHOD;
   const gateway = paymentMethods.find(
     (item) =>
       item.name === paymentMethodName ||
       String(item.id) === String(deposit?.paymentGatewayId || deposit?.gatewayId)
   );
-  const address =
-    deposit?.paymentAddress ||
-    deposit?.walletAddress ||
-    deposit?.wallet_address ||
-    deposit?.destinationAddress ||
-    gateway?.walletAddress ||
-    gateway?.wallet_address ||
-    gateway?.address ||
-    gateway?.depositAddress ||
-    "";
-  const network = deposit?.network || gateway?.network || gateway?.chain || "";
+  const address = isFromBalance
+    ? ""
+    : deposit?.paymentAddress ||
+      deposit?.walletAddress ||
+      deposit?.wallet_address ||
+      deposit?.destinationAddress ||
+      gateway?.walletAddress ||
+      gateway?.wallet_address ||
+      gateway?.address ||
+      gateway?.depositAddress ||
+      "";
+  const network = isFromBalance ? "" : deposit?.network || gateway?.network || gateway?.chain || "";
   const status = String(deposit?.status || "Pending review");
-  const recordedHash =
-    deposit?.transactionHash ||
-    deposit?.txHash ||
-    deposit?.transaction_id ||
-    deposit?.reference ||
-    "";
+  const recordedHash = isFromBalance
+    ? deposit?.reference || deposit?.id || depositId || ""
+    : deposit?.transactionHash ||
+      deposit?.txHash ||
+      deposit?.transaction_id ||
+      deposit?.reference ||
+      "";
   const hasSavedHash = Boolean(deposit?.hashSubmitted || deposit?.hash_submitted);
   const hashAlreadySubmitted = hasSavedHash || !onSubmitDepositHash;
   const amountLabel = deposit
@@ -855,6 +890,10 @@ function DepositConfirmationPage({
   async function submitHash(event) {
     event.preventDefault();
     setFeedback(null);
+    if (isFromBalance) {
+      navigate("/dashboard");
+      return;
+    }
     const cleanHash = transactionHash.trim();
     if (cleanHash.length < 10) {
       setFeedback({ type: "error", text: "Enter the transaction hash from your wallet." });
@@ -939,9 +978,13 @@ function DepositConfirmationPage({
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-300">
                   Request created
                 </p>
-                <h2 className="mt-2 text-xl font-bold text-white">Complete your payment</h2>
+                <h2 className="mt-2 text-xl font-bold text-white">
+                  {isFromBalance ? "Account balance deposit" : "Complete your payment"}
+                </h2>
                 <p className="mt-1 text-sm leading-6 text-slate-400">
-                  Send the exact amount using the payment details below. Your deposit will remain pending until an administrator reviews it.
+                  {isFromBalance
+                    ? "Your internal account balance deposit has been recorded. No transaction hash or ID is required."
+                    : "Send the exact amount using the payment details below. Your deposit will remain pending until an administrator reviews it."}
                 </p>
               </div>
               <div className="flex items-center gap-2.5">
@@ -960,7 +1003,7 @@ function DepositConfirmationPage({
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                ["Reference / Hash", recordedHash || deposit.id || depositId],
+                [isFromBalance ? "Reference" : "Reference / Hash", recordedHash || deposit.id || depositId],
                 ["Investment plan", deposit.planName || deposit.plan_name || deposit.plan?.name || "—"],
                 ["Payment method", paymentMethodName],
                 ["Amount", amountLabel],
@@ -979,10 +1022,14 @@ function DepositConfirmationPage({
 
             <div className="mt-5 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-4 sm:p-5">
               <h3 className="text-sm font-bold text-white">
-                Payment destination{" "}
+                {isFromBalance ? "Payment source" : "Payment destination"}{" "}
                 {network && <span className="font-normal text-slate-400">· {network}</span>}
               </h3>
-              {address ? (
+              {isFromBalance ? (
+                <p className="mt-2 text-sm leading-6 text-emerald-200">
+                  This deposit uses your internal account balance. No external wallet transfer or transaction hash is needed.
+                </p>
+              ) : address ? (
                 <div className="mt-3 flex flex-col gap-3 sm:flex-row">
                   <input
                     readOnly
@@ -1000,9 +1047,7 @@ function DepositConfirmationPage({
                 </div>
               ) : (
                 <p className="mt-2 text-sm leading-6 text-amber-200">
-                  {paymentMethodName === ACCOUNT_BALANCE_METHOD
-                    ? "This deposit uses your internal account balance. No external wallet transfer is needed."
-                    : "A payment address has not been configured for this method. Contact support before sending funds."}
+                  A payment address has not been configured for this method. Contact support before sending funds.
                 </p>
               )}
               {(deposit.paymentInstructions || gateway?.instructions) && (
@@ -1014,7 +1059,34 @@ function DepositConfirmationPage({
 
             <Feedback message={feedback} />
 
-            {hashAlreadySubmitted ? (
+            {isFromBalance ? (
+              <div className="mt-5 flex flex-col gap-3 rounded-md border border-emerald-500/30 bg-emerald-500/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-emerald-300">
+                    Paid from Account Balance
+                  </p>
+                  <p className="mt-1 text-sm text-slate-300">
+                    No transaction hash or ID is required for internal balance deposits.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setSuccessModalOpen(true)}
+                    className="inline-flex h-10 shrink-0 items-center justify-center rounded-md border border-emerald-500/40 px-4 text-xs font-bold uppercase text-emerald-300 transition hover:bg-emerald-500/10"
+                  >
+                    View status modal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/dashboard")}
+                    className="inline-flex h-10 shrink-0 items-center justify-center rounded-md bg-emerald-600 px-5 text-xs font-bold uppercase text-slate-950 transition hover:bg-emerald-500"
+                  >
+                    OK
+                  </button>
+                </div>
+              </div>
+            ) : hashAlreadySubmitted ? (
               <div className="mt-5 flex flex-col gap-3 rounded-md border border-slate-700/60 bg-[#101827] p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -1098,6 +1170,7 @@ function DepositConfirmationPage({
         amountLabel={amountLabel}
         paymentMethodName={paymentMethodName}
         status={status}
+        isFromBalance={isFromBalance}
       />
     </div>
   );
