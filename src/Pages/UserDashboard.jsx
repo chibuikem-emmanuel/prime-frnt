@@ -31,6 +31,15 @@ import {
 const DEFAULT_PAYMENT_METHODS = [];
 const ACCOUNT_BALANCE_METHOD = "Account Balance";
 
+function isAccountBalanceMethod(methodName) {
+  const normalized = String(methodName || "").trim().toLowerCase();
+  return (
+    normalized === ACCOUNT_BALANCE_METHOD.toLowerCase() ||
+    normalized === "account_balance" ||
+    normalized === "balance"
+  );
+}
+
 function normalizePaymentMethod(method) {
   if (typeof method === "string") {
     return {
@@ -492,11 +501,11 @@ function DepositPage({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const selectedMethod = paymentMethods.find((item) => item.name === method);
-  const isFromBalance = method === ACCOUNT_BALANCE_METHOD;
+  const isFromBalance = isAccountBalanceMethod(method);
 
   useEffect(() => {
     if (
-      method !== ACCOUNT_BALANCE_METHOD &&
+      !isAccountBalanceMethod(method) &&
       !paymentMethods.some((item) => item.name === method)
     ) {
       setMethod(paymentMethods[0]?.name || ACCOUNT_BALANCE_METHOD);
@@ -536,8 +545,8 @@ function DepositPage({
       const payload = {
         planId,
         plan_id: planId,
-        paymentMethod: method,
-        gateway: method,
+        paymentMethod: isFromBalance ? ACCOUNT_BALANCE_METHOD : method,
+        gateway: isFromBalance ? ACCOUNT_BALANCE_METHOD : method,
         paymentGatewayId: isFromBalance ? null : selectedMethod?.id,
         amount: numericAmount,
       };
@@ -576,7 +585,9 @@ function DepositPage({
       }
       const depositDetails = {
         ...deposit,
-        paymentMethod: deposit.paymentMethod || deposit.gateway || method,
+        paymentMethod: isFromBalance
+          ? ACCOUNT_BALANCE_METHOD
+          : deposit.paymentMethod || deposit.gateway || method,
         paymentGatewayId: isFromBalance
           ? null
           : deposit.paymentGatewayId || selectedMethod?.id,
@@ -586,7 +597,7 @@ function DepositPage({
         amount: deposit.amount ?? numericAmount,
         currency: deposit.currency || currency,
         ...(isFromBalance
-          ? {}
+          ? { transaction_id: "", transactionHash: "" }
           : {
               transaction_id: deposit.transaction_id || cleanHash,
               transactionHash: cleanHash,
@@ -696,7 +707,7 @@ function DepositPage({
               onChange={(event) => {
                 const nextMethod = event.target.value;
                 setMethod(nextMethod);
-                if (nextMethod === ACCOUNT_BALANCE_METHOD) {
+                if (isAccountBalanceMethod(nextMethod)) {
                   setTransactionHash("");
                 }
               }}
@@ -783,7 +794,7 @@ function DepositConfirmationPage({
       initialDeposit?.gateway ||
       "";
     setTransactionHash(
-      initialMethod === ACCOUNT_BALANCE_METHOD
+      isAccountBalanceMethod(initialMethod)
         ? ""
         : initialDeposit?.transactionHash ||
             initialDeposit?.txHash ||
@@ -818,7 +829,7 @@ function DepositConfirmationPage({
           loaded?.gateway ||
           "";
         setTransactionHash(
-          loadedMethod === ACCOUNT_BALANCE_METHOD
+          isAccountBalanceMethod(loadedMethod)
             ? ""
             : loaded?.transactionHash || loaded?.txHash || loaded?.transaction_id || ""
         );
@@ -842,7 +853,7 @@ function DepositConfirmationPage({
 
   const paymentMethodName =
     deposit?.paymentMethod || deposit?.method || deposit?.gatewayName || deposit?.gateway || "—";
-  const isFromBalance = paymentMethodName === ACCOUNT_BALANCE_METHOD;
+  const isFromBalance = isAccountBalanceMethod(paymentMethodName);
   const gateway = paymentMethods.find(
     (item) =>
       item.name === paymentMethodName ||
@@ -869,7 +880,7 @@ function DepositConfirmationPage({
       deposit?.reference ||
       "";
   const hasSavedHash = Boolean(deposit?.hashSubmitted || deposit?.hash_submitted);
-  const hashAlreadySubmitted = hasSavedHash || !onSubmitDepositHash;
+  const hashAlreadySubmitted = isFromBalance || hasSavedHash || !onSubmitDepositHash;
   const amountLabel = deposit
     ? money(deposit.amount, deposit.currency || currency)
     : money(0, currency);
@@ -1846,7 +1857,7 @@ function GrowthAssetsDashboard({
             >
               <LogOut size={18} />
               <span className="hidden sm:inline">Logout</span>
-            </button>
+            </Link>
           )}
         </div>
       </header>
