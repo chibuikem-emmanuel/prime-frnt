@@ -510,11 +510,29 @@ function DepositPage({
   );
   const [amount, setAmount] = useState("");
   const [transactionHash, setTransactionHash] = useState("");
+  const [copiedMethodKey, setCopiedMethodKey] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [balanceSuccess, setBalanceSuccess] = useState(null);
+
   const selectedMethod = paymentMethods.find((item) => item.name === method);
   const isFromBalance = isAccountBalanceMethod(method);
+
+  const walletAddress = isFromBalance
+    ? ""
+    : String(
+        selectedMethod?.walletAddress ??
+          selectedMethod?.wallet_address ??
+          selectedMethod?.address ??
+          selectedMethod?.depositAddress ??
+          ""
+      ).trim();
+  const network = isFromBalance
+    ? ""
+    : String(selectedMethod?.network ?? selectedMethod?.chain ?? "").trim();
+  const methodKey = String(selectedMethod?.id ?? method ?? "");
+  const hasWalletAddress = Boolean(walletAddress);
+  const hasCopiedAddress = !isFromBalance && hasWalletAddress && copiedMethodKey === methodKey;
 
   useEffect(() => {
     if (
@@ -524,6 +542,26 @@ function DepositPage({
       setMethod(paymentMethods[0]?.name || ACCOUNT_BALANCE_METHOD);
     }
   }, [paymentMethods, method]);
+
+  async function handleCopyWalletAddress() {
+    if (!walletAddress) return;
+    setFeedback(null);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(walletAddress);
+      }
+      setCopiedMethodKey(methodKey);
+      setFeedback({
+        type: "success",
+        text: "Wallet address copied. You can now enter your transaction ID below.",
+      });
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Could not copy automatically. Copy the address manually, then confirm.",
+      });
+    }
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -541,6 +579,31 @@ function DepositPage({
         text: "Insufficient account balance for this deposit amount.",
       });
       return;
+    }
+
+    if (!isFromBalance) {
+      if (!hasWalletAddress) {
+        setFeedback({
+          type: "error",
+          text: "No wallet address is configured for this payment method yet. Choose another method or contact support.",
+        });
+        return;
+      }
+      if (!hasCopiedAddress) {
+        setFeedback({
+          type: "error",
+          text: "Copy the wallet address before entering your transaction ID.",
+        });
+        return;
+      }
+      const cleanHash = transactionHash.trim();
+      if (cleanHash.length < 6) {
+        setFeedback({
+          type: "error",
+          text: "Enter your transaction ID / hash after copying the wallet address.",
+        });
+        return;
+      }
     }
 
     const handler = isFromBalance ? onInvestFromBalance || onDeposit : onDeposit;
@@ -593,12 +656,10 @@ function DepositPage({
         gateway: method,
         paymentGatewayId: selectedMethod?.id,
         amount: numericAmount,
+        transactionId: cleanHash,
+        transaction_id: cleanHash,
         skipTransactionHash: false,
       };
-      if (cleanHash) {
-        payload.transactionId = cleanHash;
-        payload.transaction_id = cleanHash;
-      }
 
       const result = await handler(payload);
 
@@ -624,6 +685,11 @@ function DepositPage({
         ...deposit,
         paymentMethod: deposit.paymentMethod || deposit.gateway || method,
         paymentGatewayId: deposit.paymentGatewayId || selectedMethod?.id,
+        paymentAddress: walletAddress,
+        walletAddress,
+        network,
+        paymentInstructions:
+          deposit.paymentInstructions || selectedMethod?.instructions || "",
         planName: deposit.planName || deposit.plan_name || selectedPlan?.name,
         daily_profit: deposit.daily_profit ?? selectedPlan?.daily_profit,
         duration_days: deposit.duration_days ?? selectedPlan?.duration_days,
@@ -631,6 +697,7 @@ function DepositPage({
         currency: deposit.currency || currency,
         transaction_id: deposit.transaction_id || cleanHash,
         transactionHash: cleanHash,
+        hashSubmitted: true,
       };
       navigate(`/deposit/confirm/${encodeURIComponent(depositId)}`, {
         state: { deposit: depositDetails },
@@ -736,9 +803,9 @@ function DepositPage({
               onChange={(event) => {
                 const nextMethod = event.target.value;
                 setMethod(nextMethod);
-                if (isAccountBalanceMethod(nextMethod)) {
-                  setTransactionHash("");
-                }
+                setTransactionHash("");
+                setCopiedMethodKey("");
+                setFeedback(null);
               }}
               required
               className="mt-2 h-11 w-full appearance-none rounded-md border border-slate-600 bg-[#101827] px-3 text-sm text-white outline-none focus:border-emerald-500"
@@ -768,29 +835,88 @@ function DepositPage({
             />
           </label>
           {!isFromBalance && (
-            <label className="block text-sm text-slate-400">
-              Transaction Hash (optional on step 1):
-              <input
-                type="text"
-                name="transactionHash"
-                value={transactionHash}
-                onChange={(event) => setTransactionHash(event.target.value)}
-                placeholder="Paste hash now or on the confirmation page"
-                className="mt-2 h-11 w-full rounded-md border border-slate-600 bg-[#101827] px-3 font-mono text-sm text-white outline-none placeholder:font-sans placeholder:text-slate-500 focus:border-emerald-500"
-              />
-            </label>
+            <div className="space-y-4 rounded-lg border border-emerald-500/25 bg-[#101827] p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                    Step 1 · Copy Wallet Address First
+                  </p>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    {network ? `Network: ${network}` : `Payment method: ${method}`}
+                  </p>
+                </div>
+                {hasCopiedAddress && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
+                    <Check size={13} /> Copied
+                  </span>
+                )}
+              </div>
+
+              {hasWalletAddress ? (
+                <div className="flex flex-col gap-2.5 sm:flex-row">
+                  <input
+                    readOnly
+                    value={walletAddress}
+                    aria-label="Selected wallet address"
+                    className="h-11 min-w-0 flex-1 rounded-md border border-slate-600 bg-[#0b1220] px-3 font-mono text-xs text-white outline-none sm:text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyWalletAddress}
+                    className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md border border-emerald-500/50 bg-emerald-500/10 px-4 text-xs font-bold uppercase text-emerald-300 transition hover:bg-emerald-500/20"
+                  >
+                    <Copy size={15} />
+                    {hasCopiedAddress ? "Copied" : "Copy address"}
+                  </button>
+                </div>
+              ) : (
+                <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-200">
+                  No wallet address is configured for {method}. Transaction ID entry is disabled until an address is available.
+                </p>
+              )}
+
+              {selectedMethod?.instructions && (
+                <p className="whitespace-pre-line text-xs leading-5 text-slate-400">
+                  {selectedMethod.instructions}
+                </p>
+              )}
+
+              <label className="block text-sm text-slate-300">
+                Step 2 · Transaction ID / Hash:
+                <input
+                  type="text"
+                  name="transactionHash"
+                  value={transactionHash}
+                  onChange={(event) => setTransactionHash(event.target.value)}
+                  disabled={!hasCopiedAddress}
+                  required
+                  placeholder={
+                    !hasWalletAddress
+                      ? "Unavailable without a wallet address"
+                      : hasCopiedAddress
+                        ? "Paste your transaction ID / hash after sending payment"
+                        : "Copy the wallet address above to unlock"
+                  }
+                  className="mt-2 h-11 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 font-mono text-sm text-white outline-none placeholder:font-sans placeholder:text-slate-500 focus:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+                />
+              </label>
+            </div>
           )}
           <Feedback message={feedback} />
           <button
             type="submit"
-            disabled={submitting || plans.length === 0}
+            disabled={
+              submitting ||
+              plans.length === 0 ||
+              (!isFromBalance && (!hasWalletAddress || !hasCopiedAddress))
+            }
             className="inline-flex min-h-11 items-center justify-center rounded-md bg-emerald-600 px-5 text-sm font-bold uppercase text-slate-950 transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting
               ? "Submitting…"
               : isFromBalance
                 ? "Invest from Balance"
-                : "Confirm and proceed"}
+                : "Submit & View Deposit Details"}
           </button>
         </form>
       </section>
@@ -922,7 +1048,12 @@ function DepositConfirmationPage({
       deposit?.transaction_id ||
       deposit?.reference ||
       "";
-  const hasSavedHash = Boolean(deposit?.hashSubmitted || deposit?.hash_submitted);
+  const hasSavedHash = Boolean(
+    deposit?.hashSubmitted ||
+      deposit?.hash_submitted ||
+      deposit?.transaction_id ||
+      deposit?.transactionHash
+  );
   const hashAlreadySubmitted = isFromBalance || hasSavedHash || !onSubmitDepositHash;
   const amountLabel = deposit
     ? money(deposit.amount, deposit.currency || currency)
@@ -949,7 +1080,7 @@ function DepositConfirmationPage({
       return;
     }
     const cleanHash = transactionHash.trim();
-    if (cleanHash.length < 10) {
+    if (cleanHash.length < 6) {
       setFeedback({ type: "error", text: "Enter the transaction hash from your wallet." });
       return;
     }
@@ -1033,12 +1164,12 @@ function DepositConfirmationPage({
                   Request created
                 </p>
                 <h2 className="mt-2 text-xl font-bold text-white">
-                  {isFromBalance ? "Account balance deposit" : "Complete your payment"}
+                  {isFromBalance ? "Account balance deposit" : "Deposit summary & receipt"}
                 </h2>
                 <p className="mt-1 text-sm leading-6 text-slate-400">
                   {isFromBalance
                     ? "Your internal account balance deposit has been recorded. No transaction hash or ID is required."
-                    : "Send the exact amount using the payment details below. Your deposit will remain pending until an administrator reviews it."}
+                    : "Your deposit details and transaction ID have been recorded. Your deposit will remain pending until an administrator reviews it."}
                 </p>
               </div>
               <div className="flex items-center gap-2.5">
@@ -1180,7 +1311,7 @@ function DepositConfirmationPage({
                     value={transactionHash}
                     onChange={(event) => setTransactionHash(event.target.value)}
                     autoComplete="off"
-                    minLength={10}
+                    minLength={6}
                     maxLength={200}
                     required
                     placeholder="Paste the transaction hash from your wallet"
