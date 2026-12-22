@@ -363,7 +363,7 @@ const Contact = () => {
             <div className="lg:col-span-2 rounded-2xl overflow-hidden border border-blue-400/20 min-h-[400px] bg-[#122440] relative">
 
               <iframe
-                title="PrimeInvest Capital Office Location"
+                title="Growth Assets Office Location"
                 src={`https://maps.google.com/maps?q=${encodeURIComponent(officeLocation)}&t=&z=14&ie=UTF8&iwloc=&output=embed`}
                 width="100%"
                 height="100%"

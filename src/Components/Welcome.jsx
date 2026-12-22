@@ -43,7 +43,7 @@ const Welcome = () => {
         {/* RIGHT CONTENT */}
         <div>
           <p className="text-[#268d91] font-semibold text-lg mb-5 font-serif">
-            Welcome To Primevest
+            Welcome To Growth Assets Limited
           </p>
 
           <h2 className="text-3xl md:text-4xl lg:text-5xl font-serif font-bold text-[#292929] leading-tight mb-6">
