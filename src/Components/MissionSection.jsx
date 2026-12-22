@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
-const CERTIFICATE_IMAGE = "/certificate.jpg";
+const CERTIFICATE_IMAGE = "/certificate.jpeg";
 
 const missionCards = [
   {
