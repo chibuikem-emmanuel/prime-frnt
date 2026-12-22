@@ -145,13 +145,15 @@ function MissionSection() {
                     <span aria-hidden="true">→</span>
                   </button>
                 ) : (
-                  <Link
-                    to="/register"
-                    className="mt-6 inline-flex items-center gap-3 text-sm font-medium tracking-wide text-cyan-200 transition-all duration-200 hover:gap-4 hover:text-white"
-                  >
-                    LEARN MORE
-                    <span aria-hidden="true">→</span>
-                  </Link>
+<a
+  href={CERTIFICATE_IMAGE}
+  target="_blank"
+  rel="noopener noreferrer"
+  className="mt-6 inline-flex items-center gap-3 text-sm font-medium tracking-wide text-cyan-200 transition-all duration-200 hover:gap-4 hover:text-white"
+>
+  LEARN MORE
+  <span aria-hidden="true">→</span>
+</a>
                 )}
               </div>
             </article>
