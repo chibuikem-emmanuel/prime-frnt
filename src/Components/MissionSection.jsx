@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
+const CERTIFICATE_IMAGE = "/certificate.jpg";
+
 const missionCards = [
   {
     title: "Company Certificate",
     description: "We are duly registered and regulated, by SEC 7 ECB.",
     className: "lg:mt-[300px] bg-[#142F36]",
     delay: 0,
+    isCertificate: true,
   },
   {
     title: "Online Trading",
@@ -33,6 +36,7 @@ const missionCards = [
 function MissionSection() {
   const sectionRef = useRef(null);
   const [isVisible, setIsVisible] = useState(false);
+  const [certificateOpen, setCertificateOpen] = useState(false);
 
   useEffect(() => {
     const section = sectionRef.current;
@@ -56,6 +60,19 @@ function MissionSection() {
     observer.observe(section);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (!certificateOpen) return;
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setCertificateOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [certificateOpen]);
 
   return (
     <section
@@ -118,19 +135,60 @@ function MissionSection() {
                   {card.description}
                 </p>
 
-                <Link
-                  to="/register"
-                  className="mt-6 inline-flex items-center gap-3 text-sm font-medium tracking-wide text-cyan-200 transition-all duration-200 hover:gap-4 hover:text-white"
-                >
-                  LEARN MORE
-                  <span aria-hidden="true">→</span>
-                </Link>
+                {card.isCertificate ? (
+                  <button
+                    type="button"
+                    onClick={() => setCertificateOpen(true)}
+                    className="mt-6 inline-flex cursor-pointer items-center gap-3 text-sm font-medium tracking-wide text-cyan-200 transition-all duration-200 hover:gap-4 hover:text-white"
+                  >
+                    LEARN MORE
+                    <span aria-hidden="true">→</span>
+                  </button>
+                ) : (
+                  <Link
+                    to="/register"
+                    className="mt-6 inline-flex items-center gap-3 text-sm font-medium tracking-wide text-cyan-200 transition-all duration-200 hover:gap-4 hover:text-white"
+                  >
+                    LEARN MORE
+                    <span aria-hidden="true">→</span>
+                  </Link>
+                )}
               </div>
             </article>
           ))}
         </div>
       </div>
+
+      {certificateOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Company Certificate"
+          onClick={() => setCertificateOpen(false)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0b1220]/85 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="relative max-h-[92vh] w-full max-w-2xl overflow-auto rounded-lg bg-white p-3 shadow-2xl sm:p-4"
+          >
+            <button
+              type="button"
+              onClick={() => setCertificateOpen(false)}
+              aria-label="Close certificate"
+              className="absolute right-3 top-3 z-10 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#142F36] text-lg font-bold text-white shadow transition hover:bg-[#14798B]"
+            >
+              ×
+            </button>
+            <img
+              src={CERTIFICATE_IMAGE}
+              alt="Growth Assets Limited Company Certificate"
+              className="mx-auto max-h-[84vh] w-auto rounded object-contain"
+            />
+          </div>
+        </div>
+      )}
     </section>
   );
 }
-export default MissionSection
+
+export default MissionSection;
