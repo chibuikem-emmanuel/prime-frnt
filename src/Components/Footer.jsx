@@ -1,14 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  ArrowRight,
-  Clock3,
-  Mail,
-  MapPin,
-  MessageCircle,
-  Send,
-  X,
-} from "lucide-react";
+import { Clock3, Mail, MapPin, Send } from "lucide-react";
 
 function GrowthAssetsMark() {
   return (
@@ -58,7 +50,6 @@ const accountLinks = [
 ];
 
 function Footer({ onSubscribe }) {
-  const [chatOpen, setChatOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [subscribeMessage, setSubscribeMessage] = useState("");
 
@@ -183,41 +174,6 @@ function Footer({ onSubscribe }) {
           <p>© {new Date().getFullYear()} Growth Assets Limited. All rights reserved.</p>
           <p className="tracking-wide">Growth Assets Limited</p>
         </div>
-      </div>
-
-      <div className="fixed bottom-5 right-5 z-[999]">
-        {chatOpen && (
-          <div className="absolute bottom-[76px] right-0 w-[calc(100vw-2.5rem)] max-w-sm overflow-hidden rounded-2xl border border-slate-700 bg-[#111827] shadow-2xl shadow-black/40">
-            <div className="border-b border-slate-700/70 bg-[#151f32] p-5 text-white">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <h2 className="font-bold">Growth Assets Support</h2>
-                  <p className="mt-1 text-xs text-slate-400">We’re here to help</p>
-                </div>
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 ring-4 ring-emerald-400/10" />
-              </div>
-            </div>
-            <div className="p-5">
-              <p className="rounded-xl border border-slate-700/60 bg-[#0b1220] p-4 text-sm leading-6 text-slate-300">
-                Need assistance? Send a message to our support team and we’ll help direct your request.
-              </p>
-              <Link to="/contact" onClick={() => setChatOpen(false)} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 py-3 text-sm font-semibold text-white transition hover:bg-emerald-500">
-                Contact support <ArrowRight size={16} />
-              </Link>
-            </div>
-            <div className="border-t border-slate-700/60 px-5 py-3 text-center text-[11px] text-slate-500">Growth Assets Limited</div>
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={() => setChatOpen((open) => !open)}
-          className="flex h-14 w-14 items-center justify-center rounded-full border border-emerald-400/40 bg-[#111827] text-emerald-200 shadow-xl shadow-black/30 transition hover:scale-105 hover:bg-emerald-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-emerald-300 focus:ring-offset-2 focus:ring-offset-[#0b1220]"
-          aria-label={chatOpen ? "Close support chat" : "Open support chat"}
-          aria-expanded={chatOpen}
-        >
-          {chatOpen ? <X size={21} /> : <MessageCircle size={21} />}
-        </button>
       </div>
     </footer>
   );
