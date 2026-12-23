@@ -25,6 +25,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { normalizeDepositRecord, normalizeWithdrawalRecord } from "../api/api";
 
 const sectionItems = [
   { id: "overview", label: "System Overview", icon: Activity },
@@ -49,14 +50,94 @@ const money = (value, currency) =>
 
 const EMPTY_GATEWAYS = [];
 
+function resolveUserWalletByMethod(user, method) {
+  if (!user) return "";
+  const key = String(method || "").trim().toUpperCase();
+  const map = {
+    "USDT TRC20": ["usdt_trc20", "usdtTrc20"],
+    TRC20: ["usdt_trc20", "usdtTrc20"],
+    "USDT ERC20": ["usdt_erc20", "usdtErc20"],
+    ERC20: ["usdt_erc20", "usdtErc20"],
+    BTC: ["btc_address", "btcAddress"],
+    BITCOIN: ["btc_address", "btcAddress"],
+    ETH: ["eth_address", "ethAddress"],
+    ETHEREUM: ["eth_address", "ethAddress"],
+    BNB: ["bnb_address", "bnbAddress"],
+  };
+  const ordered = [
+    ...(map[key] || []),
+    "usdt_trc20",
+    "usdt_erc20",
+    "btc_address",
+    "eth_address",
+    "bnb_address",
+  ];
+  for (const field of ordered) {
+    const val = user[field];
+    if (val && String(val).trim()) return String(val).trim();
+  }
+  return "";
+}
+
+function enrichDeposit(row, users, gateways) {
+  const base = normalizeDepositRecord(row);
+  const matchedUser = users.find(
+    (u) =>
+      String(u.id) === String(row?.user_id ?? row?.user ?? "") ||
+      (base.username && u.username === base.username)
+  );
+  const matchedGateway = gateways.find((g) => {
+    const gName = String(g.name || g.code || "").trim().toLowerCase();
+    return gName && gName === String(base.gateway || "").trim().toLowerCase();
+  });
+
+  const email = base.user_email || matchedUser?.email || "—";
+  const destination = base.wallet_address || matchedGateway?.wallet_address || "—";
+  const txProof = base.tx_hash || base.transaction_id || "—";
+
+  return {
+    ...base,
+    _userName: base.username || "—",
+    _email: email,
+    _program: base.program_name || "Account Balance",
+    _method: base.gateway || "—",
+    _reference: base.transaction_id || String(row?.id ?? "—"),
+    _destination: destination,
+    _txProof: txProof,
+    _note: base.note || "—",
+    _submitted: base.created_at || "—",
+  };
+}
+
+function enrichWithdrawal(row, users) {
+  const base = normalizeWithdrawalRecord(row);
+  const matchedUser = users.find(
+    (u) =>
+      String(u.id) === String(row?.user_id ?? row?.user ?? "") ||
+      (base.username && u.username === base.username)
+  );
+
+  const email = base.user_email || matchedUser?.email || "—";
+  const destination =
+    base.wallet_address || resolveUserWalletByMethod(matchedUser, base.method) || "—";
+
+  return {
+    ...base,
+    _userName: base.username || "—",
+    _email: email,
+    _method: base.method || "—",
+    _reference: base.transaction_id || String(row?.id ?? "—"),
+    _destination: destination,
+    _note: base.note || "—",
+    _submitted: base.created_at || "—",
+  };
+}
+
 function StatusPill({ status }) {
   const value = String(status || "Pending");
   const lower = value.toLowerCase();
   const tone =
-    lower === "approved" ||
-    lower === "completed" ||
-    lower === "active" ||
-    lower === "on"
+    lower === "approved" || lower === "completed" || lower === "active" || lower === "on"
       ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/20"
       : lower === "rejected" ||
           lower === "blocked" ||
@@ -69,7 +150,11 @@ function StatusPill({ status }) {
           : "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/20";
 
   return (
-    <span className={"inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase " + tone}>
+    <span
+      className={
+        "inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase " + tone
+      }
+    >
       {value}
     </span>
   );
@@ -78,7 +163,7 @@ function StatusPill({ status }) {
 function AdminTable({ columns, rows, emptyMessage }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[700px] border-collapse text-left text-sm">
+      <table className="w-full min-w-[760px] border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-slate-700 text-[10px] uppercase tracking-wide text-slate-400">
             {columns.map((column) => (
@@ -91,7 +176,10 @@ function AdminTable({ columns, rows, emptyMessage }) {
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={columns.length} className="px-3 py-10 text-center text-sm text-slate-400">
+              <td
+                colSpan={columns.length}
+                className="px-3 py-10 text-center text-sm text-slate-400"
+              >
                 {emptyMessage}
               </td>
             </tr>
@@ -605,31 +693,17 @@ function UserManagementDialog({ dialog, onClose, handlers, onSuccess }) {
 function DepositReviewDialog({ deposit, currency, onClose, runAction }) {
   if (!deposit) return null;
 
-  const ref = deposit.transaction_id || deposit.reference || deposit.id || "—";
-  const userName = deposit.username || deposit.userName || deposit.user_name || "—";
-  const email = deposit.email || deposit.userEmail || deposit.user_email || "—";
-  const method = deposit.gateway || deposit.method || deposit.payment_method || "—";
-  const program = deposit.program_name || deposit.programName || deposit.program || "—";
-  const submitted = deposit.created_at || deposit.createdAt || deposit.submitted_at || "—";
-  const wallet =
-    deposit.wallet_address ||
-    deposit.walletAddress ||
-    deposit.tx_hash ||
-    deposit.txHash ||
-    deposit.proof ||
-    "—";
-  const note = deposit.note || deposit.notes || deposit.memo || deposit.description || "—";
-
   const fields = [
-    ["User", userName],
-    ["Email", email],
-    ["Reference / Tx ID", ref],
-    ["Payment Method", method],
-    ["Program", program],
+    ["User", deposit._userName],
+    ["Email", deposit._email],
+    ["Program / Plan", deposit._program],
+    ["Payment Method", deposit._method],
+    ["Reference / Tx ID", deposit._reference],
+    ["Destination Wallet", deposit._destination],
+    ["Tx Hash / Proof", deposit._txProof],
     ["Amount", money(deposit.amount, deposit.currency || currency)],
-    ["Submitted", submitted],
-    ["Wallet / Tx Proof", wallet],
-    ["Notes", note],
+    ["Submitted", deposit._submitted],
+    ["Notes", deposit._note],
   ];
 
   return (
@@ -649,7 +723,7 @@ function DepositReviewDialog({ deposit, currency, onClose, runAction }) {
               Pending deposit details
             </p>
             <h3 id="deposit-review-title" className="mt-1 text-lg font-bold text-white">
-              Review Deposit · {ref}
+              Review Deposit · {deposit._reference}
             </h3>
           </div>
           <div className="flex items-center gap-2">
@@ -667,7 +741,10 @@ function DepositReviewDialog({ deposit, currency, onClose, runAction }) {
 
         <dl className="mt-4 divide-y divide-slate-700/50 text-sm">
           {fields.map(([label, value]) => (
-            <div key={label} className="grid gap-1 py-2.5 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-4">
+            <div
+              key={label}
+              className="grid gap-1 py-2.5 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-4"
+            >
               <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                 {label}
               </dt>
@@ -690,7 +767,13 @@ function DepositReviewDialog({ deposit, currency, onClose, runAction }) {
             type="button"
             onClick={() => {
               onClose();
-              runAction("Reject deposit", `Reject deposit ${ref}?`, "deposit", deposit.id, "rejected");
+              runAction(
+                "Reject deposit",
+                `Reject deposit ${deposit._reference}?`,
+                "deposit",
+                deposit.id,
+                "rejected"
+              );
             }}
             className="rounded-md bg-rose-700 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-rose-800"
           >
@@ -700,7 +783,13 @@ function DepositReviewDialog({ deposit, currency, onClose, runAction }) {
             type="button"
             onClick={() => {
               onClose();
-              runAction("Approve deposit", `Approve deposit ${ref}?`, "deposit", deposit.id, "approved");
+              runAction(
+                "Approve deposit",
+                `Approve deposit ${deposit._reference}?`,
+                "deposit",
+                deposit.id,
+                "approved"
+              );
             }}
             className="rounded-md bg-emerald-600 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-500"
           >
@@ -715,33 +804,27 @@ function DepositReviewDialog({ deposit, currency, onClose, runAction }) {
 function WithdrawalReviewDialog({ request, currency, onClose, runAction }) {
   if (!request) return null;
 
-  const ref = request.reference || request.transaction_id || request.id || "—";
-  const userName = request.username || request.userName || request.user_name || "—";
-  const email = request.email || request.userEmail || request.user_email || "—";
-  const method = request.method || request.gateway || request.payment_method || "—";
-  const destination = request.wallet_address || request.walletAddress || request.account || "—";
-  const submitted = request.created_at || request.createdAt || request.submitted_at || "—";
-  const fee =
-    request.fee != null
-      ? money(request.fee, request.currency || currency)
-      : "—";
-  const netAmount =
-    request.net_amount != null || request.netAmount != null
-      ? money(request.net_amount ?? request.netAmount, request.currency || currency)
-      : "—";
-  const note = request.note || request.notes || request.reason || request.memo || "—";
-
   const fields = [
-    ["User", userName],
-    ["Email", email],
-    ["Reference", ref],
-    ["Method", method],
-    ["Destination", destination],
+    ["User", request._userName],
+    ["Email", request._email],
+    ["Reference", request._reference],
+    ["Method", request._method],
+    ["Destination", request._destination],
     ["Amount", money(request.amount, request.currency || currency)],
-    ["Fee", fee],
-    ["Net Payout", netAmount],
-    ["Submitted", submitted],
-    ["Notes", note],
+    [
+      "Fee",
+      request.fee != null && !Number.isNaN(request.fee)
+        ? money(request.fee, request.currency || currency)
+        : "—",
+    ],
+    [
+      "Net Payout",
+      request.net_amount != null && !Number.isNaN(request.net_amount)
+        ? money(request.net_amount, request.currency || currency)
+        : "—",
+    ],
+    ["Submitted", request._submitted],
+    ["Notes", request._note],
   ];
 
   return (
@@ -761,7 +844,7 @@ function WithdrawalReviewDialog({ request, currency, onClose, runAction }) {
               Withdrawal request details
             </p>
             <h3 id="withdrawal-review-title" className="mt-1 text-lg font-bold text-white">
-              Review Withdrawal · {ref}
+              Review Withdrawal · {request._reference}
             </h3>
           </div>
           <div className="flex items-center gap-2">
@@ -779,7 +862,10 @@ function WithdrawalReviewDialog({ request, currency, onClose, runAction }) {
 
         <dl className="mt-4 divide-y divide-slate-700/50 text-sm">
           {fields.map(([label, value]) => (
-            <div key={label} className="grid gap-1 py-2.5 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-4">
+            <div
+              key={label}
+              className="grid gap-1 py-2.5 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-4"
+            >
               <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">
                 {label}
               </dt>
@@ -804,7 +890,7 @@ function WithdrawalReviewDialog({ request, currency, onClose, runAction }) {
               onClose();
               runAction(
                 "Reject withdrawal",
-                "Reject withdrawal " + ref + "?",
+                "Reject withdrawal " + request._reference + "?",
                 "withdrawal",
                 request.id,
                 "rejected"
@@ -820,7 +906,7 @@ function WithdrawalReviewDialog({ request, currency, onClose, runAction }) {
               onClose();
               runAction(
                 "Approve withdrawal",
-                "Approve withdrawal " + ref + "?",
+                "Approve withdrawal " + request._reference + "?",
                 "withdrawal",
                 request.id,
                 "approved"
@@ -921,7 +1007,10 @@ function ProgramsPage({ programs, onCreateProgram, runAction }) {
     event.preventDefault();
     setNotice(null);
     if (!onCreateProgram) {
-      setNotice({ type: "error", text: "Connect onCreateProgram to your admin API to save a program." });
+      setNotice({
+        type: "error",
+        text: "Connect onCreateProgram to your admin API to save a program.",
+      });
       return;
     }
 
@@ -1059,8 +1148,16 @@ function ProgramsPage({ programs, onCreateProgram, runAction }) {
               return val === "—" ? "—" : `${val}%`;
             },
           },
-          { key: "min_deposit", label: "Minimum", render: (row) => (getMin(row) == null ? "—" : getMin(row)) },
-          { key: "max_deposit", label: "Maximum", render: (row) => (getMax(row) == null ? "No limit set" : getMax(row)) },
+          {
+            key: "min_deposit",
+            label: "Minimum",
+            render: (row) => (getMin(row) == null ? "—" : getMin(row)),
+          },
+          {
+            key: "max_deposit",
+            label: "Maximum",
+            render: (row) => (getMax(row) == null ? "No limit set" : getMax(row)),
+          },
           { key: "duration_days", label: "Duration (days)", render: (row) => getDays(row) },
           {
             key: "status",
@@ -1102,16 +1199,26 @@ function ExpiringDepositsPage({ deposits, currency }) {
     <section>
       <div className="mb-5">
         <h2 className="text-base font-bold uppercase text-slate-100">Expiring Deposits</h2>
-        <p className="mt-1 text-sm text-slate-400">Review deposits nearing their scheduled end date.</p>
+        <p className="mt-1 text-sm text-slate-400">
+          Review deposits nearing their scheduled end date.
+        </p>
       </div>
       <AdminTable
         rows={deposits}
         emptyMessage="No deposits are approaching expiration."
         columns={[
           { key: "user", label: "User", render: (row) => row.username || row.userName || "—" },
-          { key: "program", label: "Program", render: (row) => row.program_name || row.programName || row.program || "—" },
+          {
+            key: "program",
+            label: "Program",
+            render: (row) => row.program_name || row.programName || row.program || "—",
+          },
           { key: "amount", label: "Amount", render: (row) => money(row.amount, currency) },
-          { key: "expiresAt", label: "Expires", render: (row) => row.expires_at || row.expiresAt || "—" },
+          {
+            key: "expiresAt",
+            label: "Expires",
+            render: (row) => row.expires_at || row.expiresAt || "—",
+          },
           { key: "status", label: "Status", render: (row) => <StatusPill status={row.status} /> },
         ]}
       />
@@ -1119,55 +1226,84 @@ function ExpiringDepositsPage({ deposits, currency }) {
   );
 }
 
-function PendingDepositsPage({ deposits, currency, runAction }) {
+function PendingDepositsPage({ deposits, users, gateways, currency, runAction }) {
   const [selectedDeposit, setSelectedDeposit] = useState(null);
+  const rows = deposits.map((row) => enrichDeposit(row, users, gateways));
 
   return (
     <section>
       <div className="mb-5">
         <h2 className="text-base font-bold uppercase text-slate-100">Pending Deposits</h2>
-        <p className="mt-1 text-sm text-slate-400">Review deposit details before approving or rejecting.</p>
+        <p className="mt-1 text-sm text-slate-400">
+          Review deposit details before approving or rejecting.
+        </p>
       </div>
       <AdminTable
-        rows={deposits}
+        rows={rows}
         emptyMessage="There are no pending deposit requests."
         columns={[
-          { key: "user", label: "User", render: (row) => row.username || row.userName || "—" },
-          { key: "reference", label: "Reference", render: (row) => row.transaction_id || row.reference || row.id || "—" },
-          { key: "method", label: "Payment method", render: (row) => row.gateway || row.method || "—" },
+          { key: "user", label: "User", render: (row) => row._userName },
+          { key: "program", label: "Program / Plan", render: (row) => row._program },
+          { key: "reference", label: "Reference", render: (row) => row._reference },
+          { key: "method", label: "Payment method", render: (row) => row._method },
+          {
+            key: "destination",
+            label: "Destination",
+            render: (row) => (
+              <span
+                className="inline-block max-w-36 truncate font-mono text-xs"
+                title={row._destination}
+              >
+                {row._destination}
+              </span>
+            ),
+          },
           { key: "amount", label: "Amount", render: (row) => money(row.amount, currency) },
-          { key: "createdAt", label: "Submitted", render: (row) => row.created_at || row.createdAt || "—" },
+          { key: "createdAt", label: "Submitted", render: (row) => row._submitted },
           {
             key: "actions",
             label: "Review",
-            render: (row) => {
-              const ref = row.transaction_id || row.reference || row.id;
-              return (
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDeposit(row)}
-                    className="inline-flex items-center gap-1 rounded-md bg-cyan-600/20 px-2.5 py-1 text-xs font-bold text-cyan-200 ring-1 ring-cyan-500/30 hover:bg-cyan-600/30"
-                  >
-                    <Eye size={13} /> Review
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => runAction("Approve deposit", `Approve deposit ${ref}?`, "deposit", row.id, "approved")}
-                    className="text-xs font-bold text-emerald-300 hover:text-emerald-200"
-                  >
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => runAction("Reject deposit", `Reject deposit ${ref}?`, "deposit", row.id, "rejected")}
-                    className="text-xs font-bold text-rose-300 hover:text-rose-200"
-                  >
-                    Reject
-                  </button>
-                </div>
-              );
-            },
+            render: (row) => (
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedDeposit(row)}
+                  className="inline-flex items-center gap-1 rounded-md bg-cyan-600/20 px-2.5 py-1 text-xs font-bold text-cyan-200 ring-1 ring-cyan-500/30 hover:bg-cyan-600/30"
+                >
+                  <Eye size={13} /> Review
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    runAction(
+                      "Approve deposit",
+                      `Approve deposit ${row._reference}?`,
+                      "deposit",
+                      row.id,
+                      "approved"
+                    )
+                  }
+                  className="text-xs font-bold text-emerald-300 hover:text-emerald-200"
+                >
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    runAction(
+                      "Reject deposit",
+                      `Reject deposit ${row._reference}?`,
+                      "deposit",
+                      row.id,
+                      "rejected"
+                    )
+                  }
+                  className="text-xs font-bold text-rose-300 hover:text-rose-200"
+                >
+                  Reject
+                </button>
+              </div>
+            ),
           },
         ]}
       />
@@ -1182,7 +1318,15 @@ function PendingDepositsPage({ deposits, currency, runAction }) {
   );
 }
 
-function UsersPage({ users, search, setSearch, runAction, onOpenUserDialog, onUpdateUser, currency }) {
+function UsersPage({
+  users,
+  search,
+  setSearch,
+  runAction,
+  onOpenUserDialog,
+  onUpdateUser,
+  currency,
+}) {
   const filtered = users.filter((user) => {
     const text = [user.username, user.fullName || user.full_name, user.email, user.status]
       .filter(Boolean)
@@ -1196,12 +1340,17 @@ function UsersPage({ users, search, setSearch, runAction, onOpenUserDialog, onUp
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-bold uppercase text-slate-100">Registered Users</h2>
-          <p className="mt-1 text-sm text-slate-400">Search registered accounts and review their status.</p>
+          <p className="mt-1 text-sm text-slate-400">
+            Search registered accounts and review their status.
+          </p>
         </div>
         <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row">
           <label className="relative block">
             <span className="sr-only">Search users</span>
-            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Search
+              size={16}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -1228,9 +1377,14 @@ function UsersPage({ users, search, setSearch, runAction, onOpenUserDialog, onUp
           {
             key: "balance",
             label: "Balance",
-            render: (row) => (row.balance == null ? "—" : money(row.balance, row.currency || currency)),
+            render: (row) =>
+              row.balance == null ? "—" : money(row.balance, row.currency || currency),
           },
-          { key: "registeredAt", label: "Registered", render: (row) => row.registeredAt || row.date_joined || "—" },
+          {
+            key: "registeredAt",
+            label: "Registered",
+            render: (row) => row.registeredAt || row.date_joined || "—",
+          },
           {
             key: "status",
             label: "Status",
@@ -1317,7 +1471,10 @@ function KycPage({ records, onKycDecision, onViewKyc }) {
     event.preventDefault();
     setNotice(null);
     if (!onKycDecision) {
-      setNotice({ type: "error", text: "Connect onKycDecision to your admin API before reviewing KYC submissions." });
+      setNotice({
+        type: "error",
+        text: "Connect onKycDecision to your admin API before reviewing KYC submissions.",
+      });
       return;
     }
     if (review.decision === "rejected" && reason.trim().length < 5) {
@@ -1326,12 +1483,19 @@ function KycPage({ records, onKycDecision, onViewKyc }) {
     }
     try {
       setBusy(true);
-      await onKycDecision({ kycId: review.record.id, decision: review.decision, reason: reason.trim() });
+      await onKycDecision({
+        kycId: review.record.id,
+        decision: review.decision,
+        reason: reason.trim(),
+      });
       setNotice({ type: "success", text: `KYC submission ${review.decision}.` });
       setReview(null);
       setReason("");
     } catch (requestError) {
-      setNotice({ type: "error", text: requestError?.message || "The KYC decision could not be saved." });
+      setNotice({
+        type: "error",
+        text: requestError?.message || "The KYC decision could not be saved.",
+      });
     } finally {
       setBusy(false);
     }
@@ -1340,13 +1504,19 @@ function KycPage({ records, onKycDecision, onViewKyc }) {
   async function viewDocuments(record) {
     setNotice(null);
     if (!onViewKyc) {
-      setNotice({ type: "error", text: "Connect onViewKyc to an authenticated document viewer before opening identity documents." });
+      setNotice({
+        type: "error",
+        text: "Connect onViewKyc to an authenticated document viewer before opening identity documents.",
+      });
       return;
     }
     try {
       await onViewKyc(record.id);
     } catch (requestError) {
-      setNotice({ type: "error", text: requestError?.message || "KYC documents could not be opened." });
+      setNotice({
+        type: "error",
+        text: requestError?.message || "KYC documents could not be opened.",
+      });
     }
   }
 
@@ -1355,27 +1525,38 @@ function KycPage({ records, onKycDecision, onViewKyc }) {
       <div className="mb-5">
         <h2 className="text-base font-bold uppercase text-slate-100">User KYC review</h2>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-400">
-          Review identity checks, open documents only through your authenticated viewer, and record a reason for rejected submissions.
+          Review identity checks, open documents only through your authenticated viewer, and record a
+          reason for rejected submissions.
         </p>
       </div>
       <Notice notice={notice} />
       <div className="mb-4 rounded-md border border-blue-400/20 bg-blue-500/10 px-4 py-3 text-xs leading-5 text-blue-200">
-        Identity documents are sensitive. This table intentionally shows only masked document references; your API should authorize every document view and review decision.
+        Identity documents are sensitive. This table intentionally shows only masked document
+        references; your API should authorize every document view and review decision.
       </div>
       <AdminTable
         rows={records}
         emptyMessage="There are no KYC submissions to review."
         columns={[
-          { key: "user", label: "User", render: (row) => row.username || row.fullName || row.userEmail || "—" },
+          {
+            key: "user",
+            label: "User",
+            render: (row) => row.username || row.fullName || row.userEmail || "—",
+          },
           { key: "country", label: "Country" },
           { key: "documentType", label: "Document type" },
           {
             key: "documentLast4",
             label: "Document reference",
-            render: (row) => (row.documentLast4 ? `•••• ${String(row.documentLast4).slice(-4)}` : "Masked"),
+            render: (row) =>
+              row.documentLast4 ? `•••• ${String(row.documentLast4).slice(-4)}` : "Masked",
           },
           { key: "submittedAt", label: "Submitted" },
-          { key: "status", label: "Status", render: (row) => <StatusPill status={row.status || "Pending review"} /> },
+          {
+            key: "status",
+            label: "Status",
+            render: (row) => <StatusPill status={row.status || "Pending review"} />,
+          },
           {
             key: "actions",
             label: "Review",
@@ -1430,8 +1611,11 @@ function KycPage({ records, onKycDecision, onViewKyc }) {
               {review.decision === "approved" ? "Approve KYC submission?" : "Reject KYC submission?"}
             </h3>
             <p className="mt-2 text-sm text-slate-300">
-              {review.record.username || review.record.fullName || review.record.userEmail || "This user"} ·{" "}
-              {review.record.documentType || "Identity document"}
+              {review.record.username ||
+                review.record.fullName ||
+                review.record.userEmail ||
+                "This user"}{" "}
+              · {review.record.documentType || "Identity document"}
             </p>
             {review.decision === "rejected" && (
               <label className="mt-4 block text-xs font-semibold text-slate-300">
@@ -1480,7 +1664,9 @@ function BlacklistPage({ accounts, runAction }) {
     <section>
       <div className="mb-5">
         <h2 className="text-base font-bold uppercase text-slate-100">Accounts Blacklist</h2>
-        <p className="mt-1 text-sm text-slate-400">Review restricted accounts and restore access when authorized.</p>
+        <p className="mt-1 text-sm text-slate-400">
+          Review restricted accounts and restore access when authorized.
+        </p>
       </div>
       <AdminTable
         rows={accounts}
@@ -1490,7 +1676,11 @@ function BlacklistPage({ accounts, runAction }) {
           { key: "email", label: "Email" },
           { key: "reason", label: "Reason" },
           { key: "createdAt", label: "Added" },
-          { key: "status", label: "Status", render: (row) => <StatusPill status={row.status || "Blocked"} /> },
+          {
+            key: "status",
+            label: "Status",
+            render: (row) => <StatusPill status={row.status || "Blocked"} />,
+          },
           {
             key: "actions",
             label: "Action",
@@ -1518,83 +1708,84 @@ function BlacklistPage({ accounts, runAction }) {
   );
 }
 
-function WithdrawalRequestsPage({ requests, currency, runAction }) {
+function WithdrawalRequestsPage({ requests, users, currency, runAction }) {
   const [selectedRequest, setSelectedRequest] = useState(null);
+  const rows = requests.map((row) => enrichWithdrawal(row, users));
 
   return (
     <section>
       <div className="mb-5">
         <h2 className="text-base font-bold uppercase text-slate-100">Withdrawal Requests</h2>
-        <p className="mt-1 text-sm text-slate-400">Review withdrawal details and confirm each status change.</p>
+        <p className="mt-1 text-sm text-slate-400">
+          Review withdrawal details and confirm each status change.
+        </p>
       </div>
       <AdminTable
-        rows={requests}
+        rows={rows}
         emptyMessage="There are no withdrawal requests."
         columns={[
-          { key: "username", label: "User" },
-          { key: "reference", label: "Reference", render: (row) => row.reference || row.id || "—" },
-          { key: "method", label: "Method", render: (row) => row.method || row.gateway || "—" },
+          { key: "username", label: "User", render: (row) => row._userName },
+          { key: "reference", label: "Reference", render: (row) => row._reference },
+          { key: "method", label: "Method", render: (row) => row._method },
           {
             key: "walletAddress",
             label: "Destination",
             render: (row) => (
               <span
                 className="inline-block max-w-40 truncate font-mono text-xs"
-                title={row.wallet_address || row.walletAddress}
+                title={row._destination}
               >
-                {row.wallet_address || row.walletAddress || "—"}
+                {row._destination}
               </span>
             ),
           },
           { key: "amount", label: "Amount", render: (row) => money(row.amount, currency) },
+          { key: "submitted", label: "Submitted", render: (row) => row._submitted },
           { key: "status", label: "Status", render: (row) => <StatusPill status={row.status} /> },
           {
             key: "actions",
             label: "Review",
-            render: (row) => {
-              const ref = row.reference || row.id;
-              return (
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedRequest(row)}
-                    className="inline-flex items-center gap-1 rounded-md bg-cyan-600/20 px-2.5 py-1 text-xs font-bold text-cyan-200 ring-1 ring-cyan-500/30 hover:bg-cyan-600/30"
-                  >
-                    <Eye size={13} /> Review
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      runAction(
-                        "Approve withdrawal",
-                        "Approve withdrawal " + ref + "?",
-                        "withdrawal",
-                        row.id,
-                        "approved"
-                      )
-                    }
-                    className="text-xs font-bold text-emerald-300 hover:text-emerald-200"
-                  >
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      runAction(
-                        "Reject withdrawal",
-                        "Reject withdrawal " + ref + "?",
-                        "withdrawal",
-                        row.id,
-                        "rejected"
-                      )
-                    }
-                    className="text-xs font-bold text-rose-300 hover:text-rose-200"
-                  >
-                    Reject
-                  </button>
-                </div>
-              );
-            },
+            render: (row) => (
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedRequest(row)}
+                  className="inline-flex items-center gap-1 rounded-md bg-cyan-600/20 px-2.5 py-1 text-xs font-bold text-cyan-200 ring-1 ring-cyan-500/30 hover:bg-cyan-600/30"
+                >
+                  <Eye size={13} /> Review
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    runAction(
+                      "Approve withdrawal",
+                      "Approve withdrawal " + row._reference + "?",
+                      "withdrawal",
+                      row.id,
+                      "approved"
+                    )
+                  }
+                  className="text-xs font-bold text-emerald-300 hover:text-emerald-200"
+                >
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    runAction(
+                      "Reject withdrawal",
+                      "Reject withdrawal " + row._reference + "?",
+                      "withdrawal",
+                      row.id,
+                      "rejected"
+                    )
+                  }
+                  className="text-xs font-bold text-rose-300 hover:text-rose-200"
+                >
+                  Reject
+                </button>
+              </div>
+            ),
           },
         ]}
       />
@@ -1666,7 +1857,8 @@ function PaymentGatewaysPage({
       status: toApiStatus(gateway?.status),
       walletAddress: gateway?.wallet_address || gateway?.walletAddress || "",
       instructions: gateway?.instructions || "",
-      accountField: gateway?.accountField || gateway?.account_field || "Transaction ID / Batch ID",
+      accountField:
+        gateway?.accountField || gateway?.account_field || "Transaction ID / Batch ID",
       minDeposit: gateway?.min_deposit ?? gateway?.minDeposit ?? "100.00",
       maxDeposit: gateway?.max_deposit ?? gateway?.maxDeposit ?? "100000.00",
       minWithdraw: gateway?.min_withdraw ?? gateway?.minWithdraw ?? "10.00",
@@ -1843,7 +2035,9 @@ function PaymentGatewaysPage({
               type="text"
               required
               value={procForm.name}
-              onChange={(event) => setProcForm((current) => ({ ...current, name: event.target.value }))}
+              onChange={(event) =>
+                setProcForm((current) => ({ ...current, name: event.target.value }))
+              }
               className="h-10 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm font-semibold text-white outline-none focus:border-orange-500 md:col-span-2"
             />
           </div>
@@ -1852,7 +2046,9 @@ function PaymentGatewaysPage({
             <label className="text-xs font-bold text-slate-300 md:text-right">Status:</label>
             <select
               value={procForm.status}
-              onChange={(event) => setProcForm((current) => ({ ...current, status: event.target.value }))}
+              onChange={(event) =>
+                setProcForm((current) => ({ ...current, status: event.target.value }))
+              }
               className="h-10 rounded-md border border-slate-600 bg-[#0b1220] px-3 text-sm text-slate-100 outline-none focus:border-orange-500 md:col-span-2"
             >
               <option value="ON">ON</option>
@@ -1864,7 +2060,9 @@ function PaymentGatewaysPage({
             <p className="text-xs font-bold uppercase tracking-wide text-orange-300">Deposit</p>
 
             <div className="grid gap-4 md:grid-cols-3 md:items-center">
-              <label className="text-xs font-bold text-slate-300 md:text-right">Wallet Address:</label>
+              <label className="text-xs font-bold text-slate-300 md:text-right">
+                Wallet Address:
+              </label>
               <input
                 type="text"
                 value={procForm.walletAddress}
@@ -1998,7 +2196,8 @@ function PaymentGatewaysPage({
       <div className="mb-5">
         <h2 className="text-base font-bold uppercase text-slate-100">Payment gateways</h2>
         <p className="mt-1 text-sm text-slate-400">
-          Manage the coin and payment options that can be shown in the user deposit flow. Active gateways should be provided to the user dashboard by your server.
+          Manage the coin and payment options that can be shown in the user deposit flow. Active
+          gateways should be provided to the user dashboard by your server.
         </p>
       </div>
       <Notice notice={notice} />
@@ -2056,7 +2255,9 @@ function PaymentGatewaysPage({
               Name of coin / gateway
               <input
                 value={newGateway.name}
-                onChange={(event) => setNewGateway((current) => ({ ...current, name: event.target.value }))}
+                onChange={(event) =>
+                  setNewGateway((current) => ({ ...current, name: event.target.value }))
+                }
                 required
                 placeholder="e.g. Bitcoin, USDT TRC20, Ethereum"
                 className={fieldClass}
@@ -2066,7 +2267,9 @@ function PaymentGatewaysPage({
               Status
               <select
                 value={newGateway.status}
-                onChange={(event) => setNewGateway((current) => ({ ...current, status: event.target.value }))}
+                onChange={(event) =>
+                  setNewGateway((current) => ({ ...current, status: event.target.value }))
+                }
                 className={fieldClass}
               >
                 <option value="active">Active</option>
@@ -2130,7 +2333,10 @@ function SettingsPage({ settings, onSaveSettings }) {
     event.preventDefault();
     setNotice(null);
     if (!onSaveSettings) {
-      setNotice({ type: "error", text: "Connect onSaveSettings to your admin API to apply settings." });
+      setNotice({
+        type: "error",
+        text: "Connect onSaveSettings to your admin API to apply settings.",
+      });
       return;
     }
     try {
@@ -2155,7 +2361,9 @@ function SettingsPage({ settings, onSaveSettings }) {
     <section>
       <div className="mb-5">
         <h2 className="text-base font-bold uppercase text-slate-100">System Settings</h2>
-        <p className="mt-1 text-sm text-slate-400">Configure platform availability and contact defaults.</p>
+        <p className="mt-1 text-sm text-slate-400">
+          Configure platform availability and contact defaults.
+        </p>
       </div>
       <form
         onSubmit={submit}
@@ -2273,7 +2481,8 @@ function AdminDashboard({
   const [confirmAction, setConfirmAction] = useState(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [userDialog, setUserDialog] = useState(null);
-  const activeItem = sectionItems.find((item) => item.id === activeSection) || sectionItems[0];
+  const activeItem =
+    sectionItems.find((item) => item.id === activeSection) || sectionItems[0];
 
   const rawBrand = settings?.platformName || settings?.platform_name || "";
   const brandName =
@@ -2314,7 +2523,10 @@ function AdminDashboard({
   async function confirmActionNow() {
     if (!confirmAction) return;
     if (!confirmAction.callback) {
-      setNotice({ type: "error", text: "Connect the matching admin action handler in App.jsx first." });
+      setNotice({
+        type: "error",
+        text: "Connect the matching admin action handler in App.jsx first.",
+      });
       setConfirmAction(null);
       return;
     }
@@ -2402,6 +2614,8 @@ function AdminDashboard({
       pageContent = (
         <PendingDepositsPage
           deposits={pendingDeposits}
+          users={visibleUsers}
+          gateways={paymentGateways}
           currency={currency}
           runAction={runAction}
         />
@@ -2422,7 +2636,11 @@ function AdminDashboard({
       break;
     case "kyc":
       pageContent = (
-        <KycPage records={kycRecords} onKycDecision={onKycDecision} onViewKyc={onViewKyc} />
+        <KycPage
+          records={kycRecords}
+          onKycDecision={onKycDecision}
+          onViewKyc={onViewKyc}
+        />
       );
       break;
     case "blacklist":
@@ -2432,6 +2650,7 @@ function AdminDashboard({
       pageContent = (
         <WithdrawalRequestsPage
           requests={withdrawalRequests}
+          users={visibleUsers}
           currency={currency}
           runAction={runAction}
         />
@@ -2476,9 +2695,7 @@ function AdminDashboard({
             <TrendingUp size={20} />
           </span>
           <div>
-            <h1 className="text-sm font-extrabold tracking-wide sm:text-base">
-              {brandName}
-            </h1>
+            <h1 className="text-sm font-extrabold tracking-wide sm:text-base">{brandName}</h1>
             <p className="mt-0.5 text-[9px] font-semibold uppercase tracking-[0.18em] text-slate-400">
               Growth Assets Admin Portal
             </p>

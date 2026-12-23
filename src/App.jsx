@@ -94,6 +94,7 @@ function App() {
   const [adminState, setAdminState] = useState({
     overview: {},
     users: [],
+    blacklistedAccounts: [],
     programs: [],
     expiring: [],
     pendingDeposits: [],
@@ -142,36 +143,35 @@ function App() {
     try {
       const [
         analyticsData,
-        usersRes,
+        usersData,
         plansData,
-        depositsRes,
-        withdrawalsRes,
-        expiringRes,
+        depositsData,
+        withdrawalsData,
+        expiringData,
         gatewaysData,
-        settingsRes,
+        settingsData,
       ] = await Promise.all([
         loadAdminAnalytics().catch(() => ({})),
-        apiRequest("/investments/admin/users/"),
+        adminApi.getUsers().catch(() => []),
         fetchInvestmentPlans().catch(() => []),
-        apiRequest("/investments/admin/deposits/?status=PENDING"),
-        apiRequest("/investments/admin/withdrawals/pending/"),
-        apiRequest("/investments/admin/expiring-deposits/"),
+        adminApi.getPendingDeposits("PENDING").catch(() => []),
+        adminApi.getPendingWithdrawals().catch(() => []),
+        adminApi.getExpiringInvestments().catch(() => []),
         getAdminPaymentGateways().catch(() => []),
-        apiRequest("/investments/admin/settings/"),
+        adminApi.getSettings().catch(() => ({})),
       ]);
-
-      const [usersData, depositsData, withdrawalsData, expiringData, settingsData] =
-        await Promise.all([
-          usersRes.ok ? parseResponseBody(usersRes) : Promise.resolve([]),
-          depositsRes.ok ? parseResponseBody(depositsRes) : Promise.resolve([]),
-          withdrawalsRes.ok ? parseResponseBody(withdrawalsRes) : Promise.resolve([]),
-          expiringRes.ok ? parseResponseBody(expiringRes) : Promise.resolve([]),
-          settingsRes.ok ? parseResponseBody(settingsRes) : Promise.resolve({}),
-        ]);
 
       const ov = analyticsData.overview || {};
       const dep = analyticsData.deposits || {};
       const wth = analyticsData.withdrawals || {};
+      const allUsers = Array.isArray(usersData) ? usersData : [];
+      const blacklisted = allUsers.filter((u) =>
+        Boolean(
+          u?.is_blacklisted ||
+            u?.blacklisted ||
+            String(u?.status || "").toLowerCase() === "blacklisted"
+        )
+      );
 
       setAdminState((prev) => ({
         overview: {
@@ -190,15 +190,19 @@ function App() {
           pendingWithdrawalCount: wth.pendingCount ?? 0,
           pendingWithdrawalAmount: Number(wth.pendingAmount ?? 0),
         },
-        users: Array.isArray(usersData) ? usersData : [],
+        users: allUsers,
+        blacklistedAccounts: blacklisted,
         programs: Array.isArray(plansData) ? plansData : [],
         pendingDeposits: Array.isArray(depositsData) ? depositsData : [],
         withdrawals: Array.isArray(withdrawalsData) ? withdrawalsData : [],
         expiring: Array.isArray(expiringData) ? expiringData : [],
         gateways: Array.isArray(gatewaysData) ? gatewaysData : [],
         settings: {
+          ...prev.settings,
+          ...(settingsData && typeof settingsData === "object" ? settingsData : {}),
           platformName:
-            settingsData.platform_name ||
+            settingsData?.platform_name ||
+            settingsData?.platformName ||
             prev.settings.platformName ||
             "Growth Assets Limited",
         },
@@ -230,24 +234,15 @@ function App() {
     const numericAmount = Number(payload?.amount);
 
     if (isBalance) {
-      if (!planId) {
-        throw new Error("Please select an investment plan.");
-      }
-
+      if (!planId) throw new Error("Please select an investment plan.");
       const investData = await investInPlan({
         planId,
         amount: numericAmount,
         paymentMethod: "Account Balance",
       });
-
       await refreshUserArea();
-
       const resolvedId =
-        investData?.active_investment_id ??
-        investData?.deposit_id ??
-        investData?.id ??
-        null;
-
+        investData?.active_investment_id ?? investData?.deposit_id ?? investData?.id ?? null;
       return {
         ...investData,
         id: resolvedId,
@@ -282,9 +277,7 @@ function App() {
         String(item.id) === String(depositId) ||
         String(item.transaction_id) === String(depositId)
     );
-    if (!match) {
-      throw new Error("Deposit record not found.");
-    }
+    if (!match) throw new Error("Deposit record not found.");
     return match;
   }
 
@@ -486,6 +479,7 @@ function App() {
             <AdminDashboard
               overview={adminState.overview}
               users={adminState.users}
+              blacklistedAccounts={adminState.blacklistedAccounts}
               programs={adminState.programs}
               expiringDeposits={adminState.expiring}
               pendingDeposits={adminState.pendingDeposits}

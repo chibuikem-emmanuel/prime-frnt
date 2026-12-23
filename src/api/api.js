@@ -30,9 +30,14 @@ function generateClientTxRef(prefix = "TX") {
   return `${prefix}-${stamp}${rand}`;
 }
 
-// ============================================================================
-// 1. TOKEN & RESPONSE UTILITIES
-// ============================================================================
+function pickNonEmpty(...values) {
+  for (const value of values) {
+    if (value !== undefined && value !== null && String(value).trim() !== "") {
+      return String(value).trim();
+    }
+  }
+  return "";
+}
 
 export function getAccessToken() {
   return localStorage.getItem(ACCESS_KEY);
@@ -116,10 +121,6 @@ function toBackendGatewayStatus(status, fallback = "ON") {
   return "ON";
 }
 
-// ============================================================================
-// 2. NORMALIZERS ALIGNED WITH DJANGO SERIALIZERS
-// ============================================================================
-
 export function normalizeGatewayItem(raw = {}) {
   const resolvedName = String(
     raw.name ??
@@ -136,12 +137,10 @@ export function normalizeGatewayItem(raw = {}) {
 
   const resolvedCode = String(raw.code ?? raw.symbol ?? "").trim();
   const displayName = resolvedName || resolvedCode || "";
-
   const minDeposit = raw.min_deposit ?? raw.minDeposit ?? raw.min ?? "";
   const maxDeposit = raw.max_deposit ?? raw.maxDeposit ?? raw.max ?? "";
   const minWithdraw = raw.min_withdraw ?? raw.minWithdraw ?? minDeposit;
   const maxWithdraw = raw.max_withdraw ?? raw.maxWithdraw ?? maxDeposit;
-
   const normalizedStatus = toBackendGatewayStatus(raw.status, "ON");
 
   return {
@@ -173,9 +172,85 @@ export function normalizeGatewayItem(raw = {}) {
   };
 }
 
-// ============================================================================
-// 3. CORE HTTP CLIENT & JWT REFRESH
-// ============================================================================
+export function normalizeDepositRecord(raw = {}) {
+  const planName = pickNonEmpty(
+    raw.plan_name,
+    raw.planName,
+    raw.program_name,
+    raw.programName,
+    raw.program,
+    raw.plan?.name
+  );
+  const gateway = pickNonEmpty(raw.gateway, raw.method, raw.payment_method) || "USDT TRC20";
+  const txId = pickNonEmpty(raw.transaction_id, raw.tx_hash, raw.txHash, raw.reference);
+  const walletAddress = pickNonEmpty(
+    raw.wallet_address,
+    raw.walletAddress,
+    raw.destination_address,
+    raw.destination,
+    raw.deposit_address
+  );
+  const note = pickNonEmpty(raw.note, raw.notes, raw.memo, raw.description);
+  const userEmail = pickNonEmpty(raw.user_email, raw.userEmail, raw.email, raw.user?.email);
+  const username = pickNonEmpty(raw.username, raw.userName, raw.user_name, raw.user?.username);
+
+  return {
+    ...raw,
+    username: username || "Unknown",
+    user_email: userEmail,
+    plan_name: planName || null,
+    program_name: planName || "Account Balance",
+    program: planName || "Account Balance",
+    gateway,
+    method: gateway,
+    transaction_id: txId,
+    tx_hash: txId,
+    wallet_address: walletAddress,
+    walletAddress,
+    note,
+    created_at: pickNonEmpty(raw.created_at, raw.createdAt, raw.submitted_at),
+  };
+}
+
+export function normalizeWithdrawalRecord(raw = {}) {
+  const method = pickNonEmpty(raw.method, raw.gateway, raw.payment_method) || "USDT TRC20";
+  const txId = pickNonEmpty(raw.transaction_id, raw.tx_hash, raw.reference);
+  const walletAddress = pickNonEmpty(
+    raw.wallet_address,
+    raw.walletAddress,
+    raw.destination_wallet_address,
+    raw.destination,
+    raw.payout_address,
+    raw.account
+  );
+  const note = pickNonEmpty(raw.note, raw.notes, raw.reason, raw.memo);
+  const userEmail = pickNonEmpty(raw.user_email, raw.userEmail, raw.email, raw.user?.email);
+  const username = pickNonEmpty(raw.username, raw.userName, raw.user_name, raw.user?.username);
+  const amountNum = Number(raw.amount);
+  const feeNum = raw.fee != null && raw.fee !== "" ? Number(raw.fee) : null;
+  const netRaw = raw.net_amount ?? raw.netAmount;
+  const netNum =
+    netRaw != null && netRaw !== ""
+      ? Number(netRaw)
+      : feeNum != null && !Number.isNaN(amountNum) && !Number.isNaN(feeNum)
+        ? amountNum - feeNum
+        : null;
+
+  return {
+    ...raw,
+    username: username || "Unknown",
+    user_email: userEmail,
+    method,
+    gateway: method,
+    transaction_id: txId,
+    wallet_address: walletAddress,
+    walletAddress,
+    note,
+    fee: feeNum,
+    net_amount: netNum,
+    created_at: pickNonEmpty(raw.created_at, raw.createdAt, raw.submitted_at),
+  };
+}
 
 async function refreshAccessToken() {
   const refresh = getRefreshToken();
@@ -191,10 +266,7 @@ async function refreshAccessToken() {
     if (res.ok) {
       const data = await parseResponseBody(res);
       if (data.access) {
-        setTokens({
-          access: data.access,
-          refresh: data.refresh || refresh,
-        });
+        setTokens({ access: data.access, refresh: data.refresh || refresh });
         return data.access;
       }
     }
@@ -217,20 +289,14 @@ export async function apiRequest(endpoint, options = {}, retryOnAuth = true) {
     ...(options.headers || {}),
   };
 
-  let res = await fetch(url, {
-    ...options,
-    headers,
-  });
+  let res = await fetch(url, { ...options, headers });
 
   if (res.status === 401 && retryOnAuth && token) {
     const newAccess = await refreshAccessToken();
     if (newAccess) {
       res = await fetch(url, {
         ...options,
-        headers: {
-          ...headers,
-          Authorization: `Bearer ${newAccess}`,
-        },
+        headers: { ...headers, Authorization: `Bearer ${newAccess}` },
       });
     }
   }
@@ -238,35 +304,19 @@ export async function apiRequest(endpoint, options = {}, retryOnAuth = true) {
   return res;
 }
 
-// ============================================================================
-// 4. AUTHENTICATION, PROFILE & REFERRALS MODULE (/api/accounts/...)
-// ============================================================================
-
 export const authApi = {
   async login(credentials) {
     const email = String(credentials.email || credentials.username || "").trim();
-
     const res = await fetch(buildUrl("/accounts/login/"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email,
-        password: credentials.password,
-      }),
+      body: JSON.stringify({ email, password: credentials.password }),
     });
-
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Invalid email or password."));
-    }
-
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Invalid email or password."));
     const access = data.access || data.access_token || data.token;
     const refresh = data.refresh || data.refresh_token;
-
-    if (!access) {
-      throw new Error("Login succeeded but no access token was returned.");
-    }
-
+    if (!access) throw new Error("Login succeeded but no access token was returned.");
     setTokens({ access, refresh });
     return data;
   },
@@ -277,11 +327,8 @@ export const authApi = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Registration failed."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Registration failed."));
     return data;
   },
 
@@ -292,9 +339,7 @@ export const authApi = {
   async getProfile() {
     const res = await apiRequest("/accounts/profile/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load profile."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load profile."));
     return data;
   },
 
@@ -304,18 +349,14 @@ export const authApi = {
       body: JSON.stringify(payload),
     });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to update profile."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to update profile."));
     return data;
   },
 
   async getReferrals() {
     const res = await apiRequest("/accounts/referrals/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load referrals."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load referrals."));
     return data;
   },
 };
@@ -327,35 +368,25 @@ export const fetchUserProfile = authApi.getProfile;
 export const updateUserProfile = authApi.updateProfile;
 export const fetchUserReferrals = authApi.getReferrals;
 
-// ============================================================================
-// 5. USER DASHBOARD MODULE (/api/investments/...)
-// ============================================================================
-
 export const userInvestmentsApi = {
   async getDashboardStats() {
     const res = await apiRequest("/investments/user/profile/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load dashboard stats."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load dashboard stats."));
     return data;
   },
 
   async getPlans() {
     const res = await apiRequest("/investments/plans/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load investment plans."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load investment plans."));
     return normalizeListResponse(data);
   },
 
   async getPaymentMethods() {
     const res = await apiRequest("/investments/processings/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load payment methods."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load payment methods."));
     return normalizeListResponse(data)
       .map(normalizeGatewayItem)
       .filter((item) => toBackendGatewayStatus(item.status, "ON") === "ON");
@@ -364,25 +395,19 @@ export const userInvestmentsApi = {
   async getTransactions() {
     const res = await apiRequest("/investments/transactions/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load transactions."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load transactions."));
     return normalizeListResponse(data);
   },
 
   async getDeposits() {
     const res = await apiRequest("/investments/user/deposits/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load deposits."));
-    }
-    return normalizeListResponse(data);
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load deposits."));
+    return normalizeListResponse(data).map(normalizeDepositRecord);
   },
 
   async submitDepositHash() {
-    throw new Error(
-      "Transaction hash submission is handled when creating the deposit."
-    );
+    throw new Error("Transaction hash submission is handled when creating the deposit.");
   },
 
   async investInPlan({ planId, plan, amount, paymentMethod }) {
@@ -395,9 +420,7 @@ export const userInvestmentsApi = {
       }),
     });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to activate investment plan."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to activate investment plan."));
     return data;
   },
 
@@ -406,39 +429,32 @@ export const userInvestmentsApi = {
     const paymentMethod = String(
       payload.paymentMethod ?? payload.payment_method ?? payload.gateway ?? ""
     ).trim();
-    const paymentGatewayId =
-      payload.paymentGatewayId ?? payload.gateway_id ?? null;
+    const paymentGatewayId = payload.paymentGatewayId ?? payload.gateway_id ?? null;
+    const walletAddress = pickNonEmpty(
+      payload.walletAddress,
+      payload.wallet_address,
+      payload.destinationAddress
+    );
+    const note = pickNonEmpty(payload.note, payload.notes);
     const amount = Number(payload.amount);
     const transactionId =
-      payload.transactionId ??
-      payload.transaction_id ??
-      payload.transactionHash ??
-      "";
+      payload.transactionId ?? payload.transaction_id ?? payload.transactionHash ?? "";
     const skipTransactionHash = Boolean(
       payload.skipTransactionHash ?? payload.skip_transaction_hash
     );
 
-    const isBalanceDeposit =
-      skipTransactionHash || isAccountBalanceMethod(paymentMethod);
+    const isBalanceDeposit = skipTransactionHash || isAccountBalanceMethod(paymentMethod);
     const cleanHash = String(transactionId || "").trim();
 
     if (isBalanceDeposit) {
-      if (!planId) {
-        throw new Error("Please select an investment plan.");
-      }
-
+      if (!planId) throw new Error("Please select an investment plan.");
       const investData = await userInvestmentsApi.investInPlan({
         planId,
         amount,
         paymentMethod: ACCOUNT_BALANCE_METHOD,
       });
-
       const resolvedId =
-        investData?.active_investment_id ??
-        investData?.deposit_id ??
-        investData?.id ??
-        null;
-
+        investData?.active_investment_id ?? investData?.deposit_id ?? investData?.id ?? null;
       return {
         ...investData,
         id: resolvedId,
@@ -457,7 +473,6 @@ export const userInvestmentsApi = {
     }
 
     const txRefForBackend = cleanHash || generateClientTxRef("DEP");
-
     const res = await apiRequest("/investments/deposit/", {
       method: "POST",
       body: JSON.stringify({
@@ -467,20 +482,16 @@ export const userInvestmentsApi = {
         gateway_id: paymentGatewayId,
         amount,
         transaction_id: txRefForBackend,
+        ...(walletAddress ? { wallet_address: walletAddress } : {}),
+        ...(note ? { note } : {}),
       }),
     });
 
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Deposit request failed."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Deposit request failed."));
 
     const resolvedId = data?.deposit_id ?? data?.id ?? data?.deposit?.id;
-    const reference =
-      data?.transaction_id ||
-      data?.reference ||
-      cleanHash ||
-      txRefForBackend;
+    const reference = data?.transaction_id || data?.reference || cleanHash || txRefForBackend;
 
     return {
       ...data,
@@ -489,25 +500,31 @@ export const userInvestmentsApi = {
       reference,
       transaction_id: data?.transaction_id || txRefForBackend,
       transactionHash: cleanHash,
+      wallet_address: walletAddress,
     };
   },
 
   async submitWithdrawal({ amount, paymentMethod, walletAddress }) {
+    const cleanWallet = String(walletAddress || "").trim();
     const res = await apiRequest("/investments/withdraw/", {
       method: "POST",
       body: JSON.stringify({
         amount,
         gateway: paymentMethod,
         method: paymentMethod,
-        wallet_address: walletAddress,
+        wallet_address: cleanWallet,
+        payout_address: cleanWallet,
       }),
     });
-
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Withdrawal request failed."));
-    }
-    return data;
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Withdrawal request failed."));
+    return normalizeWithdrawalRecord({
+      ...data,
+      method: paymentMethod,
+      gateway: paymentMethod,
+      wallet_address: data?.wallet_address || cleanWallet,
+      amount,
+    });
   },
 };
 
@@ -521,26 +538,18 @@ export const submitUserDeposit = userInvestmentsApi.submitDeposit;
 export const submitUserWithdrawal = userInvestmentsApi.submitWithdrawal;
 export const investInPlan = userInvestmentsApi.investInPlan;
 
-// ============================================================================
-// 6. ADMIN DASHBOARD MODULE (/api/investments/admin/...)
-// ============================================================================
-
 export const adminApi = {
   async getAnalytics() {
     const res = await apiRequest("/investments/admin/analytics/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load admin analytics."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load admin analytics."));
     return data;
   },
 
   async getUsers() {
     const res = await apiRequest("/investments/admin/users/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load users."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load users."));
     return normalizeListResponse(data);
   },
 
@@ -551,20 +560,14 @@ export const adminApi = {
       body: JSON.stringify(payload),
     });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to update user."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to update user."));
     return data;
   },
 
   async getInvestmentPlans() {
-    const res = await apiRequest("/investments/admin/investment-plans/", {
-      method: "GET",
-    });
+    const res = await apiRequest("/investments/admin/investment-plans/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load investment plans."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load investment plans."));
     return normalizeListResponse(data);
   },
 
@@ -580,15 +583,12 @@ export const adminApi = {
           ? Boolean(program.is_active)
           : String(program.status || "Active").toLowerCase() !== "inactive",
     };
-
     const res = await apiRequest("/investments/admin/investment-plans/", {
       method: "POST",
       body: JSON.stringify(payload),
     });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to create investment plan."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to create investment plan."));
     return data;
   },
 
@@ -598,101 +598,67 @@ export const adminApi = {
       body: JSON.stringify(program),
     });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to update investment plan."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to update investment plan."));
     return data;
   },
 
   async getPendingDeposits(status = "PENDING") {
     const query = status ? `?status=${encodeURIComponent(status)}` : "";
-    const res = await apiRequest(`/investments/admin/deposits/${query}`, {
-      method: "GET",
-    });
+    const res = await apiRequest(`/investments/admin/deposits/${query}`, { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load deposits."));
-    }
-    return normalizeListResponse(data);
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load deposits."));
+    return normalizeListResponse(data).map(normalizeDepositRecord);
   },
 
   async decideDeposit({ depositId, decision }) {
-    const action =
-      decision === "approved" || decision === "approve" ? "approve" : "reject";
+    const action = decision === "approved" || decision === "approve" ? "approve" : "reject";
     const res = await apiRequest(`/investments/admin/deposits/${depositId}/action/`, {
       method: "POST",
       body: JSON.stringify({ deposit_id: depositId, action }),
     });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Deposit update failed."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Deposit update failed."));
     return data;
   },
 
   async getPendingWithdrawals() {
-    const res = await apiRequest("/investments/admin/withdrawals/pending/", {
-      method: "GET",
-    });
+    const res = await apiRequest("/investments/admin/withdrawals/pending/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load withdrawals."));
-    }
-    return normalizeListResponse(data);
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load withdrawals."));
+    return normalizeListResponse(data).map(normalizeWithdrawalRecord);
   },
 
   async decideWithdrawal({ withdrawalId, decision }) {
-    const action =
-      decision === "approved" || decision === "approve" ? "approve" : "reject";
-    const res = await apiRequest(
-      `/investments/admin/withdrawals/${withdrawalId}/process/`,
-      {
-        method: "POST",
-        body: JSON.stringify({ withdrawal_id: withdrawalId, action }),
-      }
-    );
+    const action = decision === "approved" || decision === "approve" ? "approve" : "reject";
+    const res = await apiRequest(`/investments/admin/withdrawals/${withdrawalId}/process/`, {
+      method: "POST",
+      body: JSON.stringify({ withdrawal_id: withdrawalId, action }),
+    });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Withdrawal update failed."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Withdrawal update failed."));
     return data;
   },
 
   async getExpiringInvestments() {
-    const res = await apiRequest("/investments/admin/expiring-deposits/", {
-      method: "GET",
-    });
+    const res = await apiRequest("/investments/admin/expiring-deposits/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(
-        extractErrorMessage(data, "Failed to load expiring investments.")
-      );
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load expiring investments."));
     return normalizeListResponse(data);
   },
 
   async releaseExpiringInvestment(investmentId) {
-    const res = await apiRequest(
-      `/investments/admin/expiring-deposits/${investmentId}/release/`,
-      {
-        method: "POST",
-      }
-    );
+    const res = await apiRequest(`/investments/admin/expiring-deposits/${investmentId}/release/`, {
+      method: "POST",
+    });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to release investment."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to release investment."));
     return data;
   },
 
   async getPaymentGateways() {
-    const res = await apiRequest("/investments/admin/processings/", {
-      method: "GET",
-    });
+    const res = await apiRequest("/investments/admin/processings/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load payment gateways."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load payment gateways."));
     return normalizeListResponse(data).map(normalizeGatewayItem);
   },
 
@@ -709,49 +675,21 @@ export const adminApi = {
         gatewayPayload.currency ??
         ""
     ).trim();
-
-    if (!name) {
-      throw new Error("Gateway / coin name is required.");
-    }
+    if (!name) throw new Error("Gateway / coin name is required.");
 
     const rawCode = String(gatewayPayload.code ?? gatewayPayload.symbol ?? "")
       .trim()
       .toUpperCase();
-
     const slugPrefix =
-      name
-        .replace(/[^A-Za-z0-9]/g, "")
-        .slice(0, 6)
-        .toUpperCase() || "GW";
-
+      name.replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase() || "GW";
     const uniqueSuffix = `${Date.now().toString(36).slice(-4)}${Math.random()
       .toString(36)
       .slice(2, 4)}`.toUpperCase();
-
     const code = rawCode || `${slugPrefix}_${uniqueSuffix}`;
-
-    const minDeposit =
-      gatewayPayload.min_deposit ??
-      gatewayPayload.minDeposit ??
-      gatewayPayload.min ??
-      0;
-
-    const maxDeposit =
-      gatewayPayload.max_deposit ??
-      gatewayPayload.maxDeposit ??
-      gatewayPayload.max ??
-      0;
-
-    const minWithdraw =
-      gatewayPayload.min_withdraw ??
-      gatewayPayload.minWithdraw ??
-      minDeposit;
-
-    const maxWithdraw =
-      gatewayPayload.max_withdraw ??
-      gatewayPayload.maxWithdraw ??
-      maxDeposit;
-
+    const minDeposit = gatewayPayload.min_deposit ?? gatewayPayload.minDeposit ?? gatewayPayload.min ?? 0;
+    const maxDeposit = gatewayPayload.max_deposit ?? gatewayPayload.maxDeposit ?? gatewayPayload.max ?? 0;
+    const minWithdraw = gatewayPayload.min_withdraw ?? gatewayPayload.minWithdraw ?? minDeposit;
+    const maxWithdraw = gatewayPayload.max_withdraw ?? gatewayPayload.maxWithdraw ?? maxDeposit;
     const status = toBackendGatewayStatus(gatewayPayload.status, "ON");
 
     const payload = {
@@ -759,10 +697,7 @@ export const adminApi = {
       code,
       status,
       wallet_address:
-        gatewayPayload.wallet_address ??
-        gatewayPayload.walletAddress ??
-        gatewayPayload.address ??
-        "",
+        gatewayPayload.wallet_address ?? gatewayPayload.walletAddress ?? gatewayPayload.address ?? "",
       instructions: gatewayPayload.instructions ?? gatewayPayload.note ?? "",
       min_deposit: minDeposit,
       max_deposit: maxDeposit,
@@ -775,9 +710,7 @@ export const adminApi = {
       body: JSON.stringify(payload),
     });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to create payment gateway."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to create payment gateway."));
     const rawSaved = data.gateway || data.data || data;
     return normalizeGatewayItem({
       ...payload,
@@ -788,12 +721,8 @@ export const adminApi = {
   },
 
   async updatePaymentGateway(gatewayId, gatewayPayload = {}) {
-    const resolvedId =
-      gatewayId ?? gatewayPayload?.gatewayId ?? gatewayPayload?.id;
-
-    if (!resolvedId) {
-      throw new Error("Missing payment gateway ID.");
-    }
+    const resolvedId = gatewayId ?? gatewayPayload?.gatewayId ?? gatewayPayload?.id;
+    if (!resolvedId) throw new Error("Missing payment gateway ID.");
 
     const resolvedName =
       gatewayPayload.name ??
@@ -807,9 +736,7 @@ export const adminApi = {
       gatewayPayload.currency;
 
     const payload = {
-      ...(resolvedName !== undefined
-        ? { name: String(resolvedName).trim() }
-        : {}),
+      ...(resolvedName !== undefined ? { name: String(resolvedName).trim() } : {}),
       ...(gatewayPayload.code !== undefined ? { code: gatewayPayload.code } : {}),
       ...(gatewayPayload.status !== undefined
         ? { status: toBackendGatewayStatus(gatewayPayload.status, "ON") }
@@ -819,50 +746,27 @@ export const adminApi = {
       gatewayPayload.address !== undefined
         ? {
             wallet_address:
-              gatewayPayload.wallet_address ??
-              gatewayPayload.walletAddress ??
-              gatewayPayload.address,
+              gatewayPayload.wallet_address ?? gatewayPayload.walletAddress ?? gatewayPayload.address,
           }
         : {}),
-      ...(gatewayPayload.instructions !== undefined ||
-      gatewayPayload.note !== undefined
-        ? {
-            instructions: gatewayPayload.instructions ?? gatewayPayload.note,
-          }
+      ...(gatewayPayload.instructions !== undefined || gatewayPayload.note !== undefined
+        ? { instructions: gatewayPayload.instructions ?? gatewayPayload.note }
         : {}),
       ...(gatewayPayload.min_deposit !== undefined ||
       gatewayPayload.minDeposit !== undefined ||
       gatewayPayload.min !== undefined
-        ? {
-            min_deposit:
-              gatewayPayload.min_deposit ??
-              gatewayPayload.minDeposit ??
-              gatewayPayload.min,
-          }
+        ? { min_deposit: gatewayPayload.min_deposit ?? gatewayPayload.minDeposit ?? gatewayPayload.min }
         : {}),
       ...(gatewayPayload.max_deposit !== undefined ||
       gatewayPayload.maxDeposit !== undefined ||
       gatewayPayload.max !== undefined
-        ? {
-            max_deposit:
-              gatewayPayload.max_deposit ??
-              gatewayPayload.maxDeposit ??
-              gatewayPayload.max,
-          }
+        ? { max_deposit: gatewayPayload.max_deposit ?? gatewayPayload.maxDeposit ?? gatewayPayload.max }
         : {}),
-      ...(gatewayPayload.min_withdraw !== undefined ||
-      gatewayPayload.minWithdraw !== undefined
-        ? {
-            min_withdraw:
-              gatewayPayload.min_withdraw ?? gatewayPayload.minWithdraw,
-          }
+      ...(gatewayPayload.min_withdraw !== undefined || gatewayPayload.minWithdraw !== undefined
+        ? { min_withdraw: gatewayPayload.min_withdraw ?? gatewayPayload.minWithdraw }
         : {}),
-      ...(gatewayPayload.max_withdraw !== undefined ||
-      gatewayPayload.maxWithdraw !== undefined
-        ? {
-            max_withdraw:
-              gatewayPayload.max_withdraw ?? gatewayPayload.maxWithdraw,
-          }
+      ...(gatewayPayload.max_withdraw !== undefined || gatewayPayload.maxWithdraw !== undefined
+        ? { max_withdraw: gatewayPayload.max_withdraw ?? gatewayPayload.maxWithdraw }
         : {}),
     };
 
@@ -871,45 +775,32 @@ export const adminApi = {
       body: JSON.stringify(payload),
     });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to update payment gateway."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to update payment gateway."));
     const rawSaved = data.gateway || data.data || data;
     return normalizeGatewayItem({
       ...payload,
       ...(rawSaved && typeof rawSaved === "object" ? rawSaved : {}),
       id: rawSaved?.id ?? resolvedId,
       name: String(rawSaved?.name || payload.name || "").trim(),
-      status: toBackendGatewayStatus(
-        rawSaved?.status ?? payload.status,
-        "ON"
-      ),
+      status: toBackendGatewayStatus(rawSaved?.status ?? payload.status, "ON"),
     });
   },
 
   async getSettings() {
     const res = await apiRequest("/investments/admin/settings/", { method: "GET" });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to load settings."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to load settings."));
     return data;
   },
 
   async saveSettings(settingsPayload) {
-    const platformName =
-      settingsPayload.platformName || settingsPayload.platform_name || "";
+    const platformName = settingsPayload.platformName || settingsPayload.platform_name || "";
     const res = await apiRequest("/investments/admin/settings/", {
       method: "PUT",
-      body: JSON.stringify({
-        ...settingsPayload,
-        platform_name: platformName,
-      }),
+      body: JSON.stringify({ ...settingsPayload, platform_name: platformName }),
     });
     const data = await parseResponseBody(res);
-    if (!res.ok) {
-      throw new Error(extractErrorMessage(data, "Failed to save settings."));
-    }
+    if (!res.ok) throw new Error(extractErrorMessage(data, "Failed to save settings."));
     return data;
   },
 };
