@@ -16,6 +16,7 @@ import {
   adminApi,
   apiRequest,
   authApi,
+  captureReferralCodeFromUrl,
   extractErrorMessage,
   fetchInvestmentPlans,
   fetchPaymentMethods,
@@ -63,8 +64,12 @@ function isAccountBalanceSelection(payload) {
 }
 
 function App() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    captureReferralCodeFromUrl(search);
+  }, [search]);
 
   const normalizedPath = pathname.replace(/\/+$/, "") || "/";
   const dashboardPaths = [
@@ -121,7 +126,8 @@ function App() {
           balance: Number(statsData.balance ?? profileData?.balance ?? 0),
           pendingWithdrawals: Number(statsData.pending_withdrawals ?? 0),
           referralBonus: Number(
-            refsData?.referral_bonus_earned ??
+            refsData?.stats?.totalCommission ??
+              refsData?.referral_bonus_earned ??
               statsData.ref_bonus ??
               profileData?.referral_bonus_earned ??
               0
@@ -414,17 +420,35 @@ function App() {
 
   const refsData = userState.referralsData;
   const referralCode =
+    refsData?.referralCode ||
     refsData?.referral_code ||
     userState.user?.referral_code ||
     (userState.user?.id ? String(userState.user.id) : "");
-  const referralLink = refsData?.referral_link || userState.user?.referral_link || "";
+
+  const referralLink =
+    refsData?.referralLink ||
+    refsData?.referral_link ||
+    userState.user?.referral_link ||
+    (referralCode ? `${window.location.origin}/register?ref=${referralCode}` : "");
+
   const referralStats = {
-    totalReferrals: refsData?.total_referrals ?? userState.user?.total_referrals ?? 0,
+    totalReferrals:
+      refsData?.stats?.totalReferrals ??
+      refsData?.total_referrals ??
+      userState.user?.total_referrals ??
+      0,
     totalCommission:
-      refsData?.referral_bonus_earned ?? userState.user?.referral_bonus_earned ?? 0,
+      refsData?.stats?.totalCommission ??
+      refsData?.referral_bonus_earned ??
+      userState.user?.referral_bonus_earned ??
+      0,
     referral_bonus_earned:
-      refsData?.referral_bonus_earned ?? userState.user?.referral_bonus_earned ?? 0,
+      refsData?.stats?.totalCommission ??
+      refsData?.referral_bonus_earned ??
+      userState.user?.referral_bonus_earned ??
+      0,
   };
+
   const referralsList = Array.isArray(refsData?.referrals)
     ? refsData.referrals
     : Array.isArray(userState.user?.referrals)

@@ -14,7 +14,7 @@ const countries = [
   "Switzerland",
   "Germany",
   "France",
-  "Sweden",
+  "Sweden", 
   "Belgium",
   "Nigeria",
   "Ghana",
