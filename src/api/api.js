@@ -11,6 +11,7 @@ export const API_BASE = CLEAN_BASE.endsWith("/api")
 
 const ACCESS_KEY = "access_token";
 const REFRESH_KEY = "refresh_token";
+const REFERRAL_CODE_KEY = "pending_referral_code";
 const ACCOUNT_BALANCE_METHOD = "Account Balance";
 
 function isAccountBalanceMethod(methodName) {
@@ -55,6 +56,36 @@ export function setTokens({ access, refresh }) {
 export function clearTokens() {
   localStorage.removeItem(ACCESS_KEY);
   localStorage.removeItem(REFRESH_KEY);
+}
+
+export function captureReferralCodeFromUrl(search = window.location.search) {
+  try {
+    const params = new URLSearchParams(search || "");
+    const ref = pickNonEmpty(params.get("ref"), params.get("referral"), params.get("referred_by"));
+    if (ref) {
+      sessionStorage.setItem(REFERRAL_CODE_KEY, ref);
+      return ref;
+    }
+  } catch {
+    // Ignore malformed search strings
+  }
+  return getPendingReferralCode();
+}
+
+export function getPendingReferralCode() {
+  try {
+    return pickNonEmpty(sessionStorage.getItem(REFERRAL_CODE_KEY));
+  } catch {
+    return "";
+  }
+}
+
+export function clearPendingReferralCode() {
+  try {
+    sessionStorage.removeItem(REFERRAL_CODE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 function buildUrl(endpoint) {
@@ -321,14 +352,26 @@ export const authApi = {
     return data;
   },
 
-  async register(payload) {
+  async register(payload = {}) {
+    const referredBy = pickNonEmpty(
+      payload.referred_by,
+      payload.referredBy,
+      payload.ref,
+      getPendingReferralCode()
+    );
+    const body = {
+      ...payload,
+      ...(referredBy ? { referred_by: referredBy } : {}),
+    };
+
     const res = await fetch(buildUrl("/accounts/register/"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     });
     const data = await parseResponseBody(res);
     if (!res.ok) throw new Error(extractErrorMessage(data, "Registration failed."));
+    clearPendingReferralCode();
     return data;
   },
 

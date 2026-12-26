@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
-import { registerUser } from "../api/api";
+import {
+  captureReferralCodeFromUrl,
+  getPendingReferralCode,
+  registerUser,
+} from "../api/api";
 
 const countries = [
   "United States",
@@ -85,16 +89,27 @@ const inputClasses =
 function RegisterPage({ onRegister }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [referredBy, setReferredBy] = useState("");
+  const [referredBy, setReferredBy] = useState(() => getPendingReferralCode());
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: "error" | "success", text: string }
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    const refParam = searchParams.get("ref") || searchParams.get("referral");
+    const refParam =
+      searchParams.get("ref") ||
+      searchParams.get("referral") ||
+      searchParams.get("referred_by");
     if (refParam) {
-      setReferredBy(refParam.trim());
+      const clean = refParam.trim();
+      captureReferralCodeFromUrl(`?ref=${encodeURIComponent(clean)}`);
+      setReferredBy(clean);
+      return;
+    }
+
+    const saved = getPendingReferralCode();
+    if (saved) {
+      setReferredBy(saved);
     }
   }, [searchParams]);
 
@@ -119,7 +134,9 @@ function RegisterPage({ onRegister }) {
       .replace(/[^a-z0-9]/g, "");
     const username = baseUsername || emailPrefix || `user${Date.now()}`;
 
-    const cleanRef = String(raw.referredBy || referredBy || "").trim();
+    const cleanRef = String(
+      raw.referredBy || referredBy || getPendingReferralCode() || ""
+    ).trim();
 
     const payload = {
       username,
@@ -128,7 +145,7 @@ function RegisterPage({ onRegister }) {
       password: raw.password,
       phone_number: raw.phone,
       country: raw.country,
-      ...(cleanRef ? { referred_by: cleanRef, ref: cleanRef } : {}),
+      ...(cleanRef ? { referred_by: cleanRef } : {}),
     };
 
     try {
@@ -140,6 +157,7 @@ function RegisterPage({ onRegister }) {
       }
       setFeedback({ type: "success", text: "Your account has been created." });
       form.reset();
+      setReferredBy("");
       navigate("/login?registered=success", { replace: true });
     } catch (err) {
       setFeedback({
