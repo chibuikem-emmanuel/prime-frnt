@@ -257,7 +257,7 @@ function DepositSuccessModal({
 
         <dl className="mt-4 space-y-2 rounded-lg border border-slate-700/60 bg-[#101827] p-3.5 text-xs">
           <div className="flex items-center justify-between gap-3">
-            <dt className="text-slate-400">{isFromBalance ? "Reference" : "Reference"}</dt>
+            <dt className="text-slate-400">Reference</dt>
             <dd className="max-w-[220px] truncate font-mono text-slate-100">{reference || "—"}</dd>
           </div>
           <div className="flex items-center justify-between gap-3">
@@ -504,10 +504,16 @@ function DepositPage({
   onInvestFromBalance,
   navigate,
 }) {
-  const [planId, setPlanId] = useState("");
-  const [method, setMethod] = useState(
-    paymentMethods[0]?.name || ACCOUNT_BALANCE_METHOD
+  const balance = Number(summary.balance) || 0;
+  const externalMethods = paymentMethods.filter(
+    (item) => !isAccountBalanceMethod(item.name)
   );
+  const defaultMethod =
+    externalMethods[0]?.name ||
+    (balance > 0 ? ACCOUNT_BALANCE_METHOD : paymentMethods[0]?.name || "");
+
+  const [planId, setPlanId] = useState("");
+  const [method, setMethod] = useState(defaultMethod);
   const [amount, setAmount] = useState("");
   const [copiedMethodKey, setCopiedMethodKey] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -534,13 +540,16 @@ function DepositPage({
   const hasCopiedAddress = !isFromBalance && hasWalletAddress && copiedMethodKey === methodKey;
 
   useEffect(() => {
-    if (
-      !isAccountBalanceMethod(method) &&
-      !paymentMethods.some((item) => item.name === method)
-    ) {
-      setMethod(paymentMethods[0]?.name || ACCOUNT_BALANCE_METHOD);
+    const currentIsValid =
+      method &&
+      (isAccountBalanceMethod(method)
+        ? balance > 0 || externalMethods.length === 0
+        : paymentMethods.some((item) => item.name === method));
+
+    if (!currentIsValid) {
+      setMethod(defaultMethod);
     }
-  }, [paymentMethods, method]);
+  }, [paymentMethods, externalMethods.length, balance, method, defaultMethod]);
 
   async function handleCopyWalletAddress() {
     if (!walletAddress) return;
@@ -572,10 +581,18 @@ function DepositPage({
       return;
     }
 
-    if (isFromBalance && numericAmount > (Number(summary.balance) || 0)) {
+    if (isFromBalance && balance <= 0) {
       setFeedback({
         type: "error",
-        text: "Insufficient account balance for this deposit amount.",
+        text: "Your Account Balance is $0.00. Select an external payment method above to deposit.",
+      });
+      return;
+    }
+
+    if (isFromBalance && numericAmount > balance) {
+      setFeedback({
+        type: "error",
+        text: "Insufficient account balance for this deposit amount. Choose an external payment method or enter a lower amount.",
       });
       return;
     }
@@ -749,7 +766,7 @@ function DepositPage({
             Your Account Balance:
             <input
               readOnly
-              value={money(summary.balance, currency)}
+              value={money(balance, currency)}
               className="mt-2 h-11 w-full rounded-md border border-slate-600 bg-[#101827] px-3 text-sm font-semibold text-emerald-400 outline-none"
             />
           </label>
@@ -787,15 +804,22 @@ function DepositPage({
               required
               className="mt-2 h-11 w-full appearance-none rounded-md border border-slate-600 bg-[#101827] px-3 text-sm text-white outline-none focus:border-emerald-500"
             >
-              <option value={ACCOUNT_BALANCE_METHOD}>
-                Account Balance ({money(summary.balance, currency)})
-              </option>
-              {paymentMethods.map((item) => (
+              {externalMethods.map((item) => (
                 <option key={item.id || item.name} value={item.name}>
                   {item.name}
                 </option>
               ))}
+              <option value={ACCOUNT_BALANCE_METHOD} disabled={balance <= 0}>
+                {balance > 0
+                  ? `Account Balance (${money(balance, currency)})`
+                  : `Account Balance (${money(balance, currency)} — unavailable)`}
+              </option>
             </select>
+            {balance <= 0 && externalMethods.length > 0 && (
+              <span className="mt-1 block text-xs text-slate-400">
+                New accounts with a {money(0, currency)} balance can deposit directly using any wallet method above.
+              </span>
+            )}
           </label>
           <label className="block text-sm text-slate-400">
             Enter Amount ({currency}):
@@ -865,7 +889,7 @@ function DepositPage({
             disabled={
               submitting ||
               plans.length === 0 ||
-              (!isFromBalance && !hasWalletAddress)
+              (isFromBalance ? balance <= 0 : !hasWalletAddress)
             }
             className="inline-flex min-h-11 items-center justify-center rounded-md bg-emerald-600 px-5 text-sm font-bold uppercase text-slate-950 transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -1145,7 +1169,7 @@ function DepositConfirmationPage({
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                [isFromBalance ? "Reference" : "Reference", recordedHash || deposit.id || depositId],
+                ["Reference", recordedHash || deposit.id || depositId],
                 ["Investment plan", deposit.planName || deposit.plan_name || deposit.plan?.name || "—"],
                 ["Payment method", paymentMethodName],
                 ["Amount", amountLabel],
