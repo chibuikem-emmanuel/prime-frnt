@@ -257,7 +257,7 @@ function DepositSuccessModal({
 
         <dl className="mt-4 space-y-2 rounded-lg border border-slate-700/60 bg-[#101827] p-3.5 text-xs">
           <div className="flex items-center justify-between gap-3">
-            <dt className="text-slate-400">{isFromBalance ? "Reference" : "Reference / Hash"}</dt>
+            <dt className="text-slate-400">{isFromBalance ? "Reference" : "Reference"}</dt>
             <dd className="max-w-[220px] truncate font-mono text-slate-100">{reference || "—"}</dd>
           </div>
           <div className="flex items-center justify-between gap-3">
@@ -509,7 +509,6 @@ function DepositPage({
     paymentMethods[0]?.name || ACCOUNT_BALANCE_METHOD
   );
   const [amount, setAmount] = useState("");
-  const [transactionHash, setTransactionHash] = useState("");
   const [copiedMethodKey, setCopiedMethodKey] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
@@ -553,12 +552,12 @@ function DepositPage({
       setCopiedMethodKey(methodKey);
       setFeedback({
         type: "success",
-        text: "Wallet address copied. You can now enter your transaction ID below.",
+        text: "Wallet address copied. Transfer your payment, then submit to view deposit details.",
       });
     } catch {
       setFeedback({
         type: "error",
-        text: "Could not copy automatically. Copy the address manually, then confirm.",
+        text: "Could not copy automatically. Copy the address manually, then submit.",
       });
     }
   }
@@ -581,29 +580,12 @@ function DepositPage({
       return;
     }
 
-    if (!isFromBalance) {
-      if (!hasWalletAddress) {
-        setFeedback({
-          type: "error",
-          text: "No wallet address is configured for this payment method yet. Choose another method or contact support.",
-        });
-        return;
-      }
-      if (!hasCopiedAddress) {
-        setFeedback({
-          type: "error",
-          text: "Copy the wallet address before entering your transaction ID.",
-        });
-        return;
-      }
-      const cleanHash = transactionHash.trim();
-      if (cleanHash.length < 6) {
-        setFeedback({
-          type: "error",
-          text: "Enter your transaction ID / hash after copying the wallet address.",
-        });
-        return;
-      }
+    if (!isFromBalance && !hasWalletAddress) {
+      setFeedback({
+        type: "error",
+        text: "No wallet address is configured for this payment method yet. Choose another method or contact support.",
+      });
+      return;
     }
 
     const handler = isFromBalance ? onInvestFromBalance || onDeposit : onDeposit;
@@ -639,7 +621,6 @@ function DepositPage({
               ? `BALANCE-${result.id}`
               : "BALANCE-INVEST");
         setAmount("");
-        setTransactionHash("");
         setBalanceSuccess({
           reference: ref,
           amountLabel: money(result?.amount ?? numericAmount, result?.currency || currency),
@@ -648,17 +629,15 @@ function DepositPage({
         return;
       }
 
-      const cleanHash = transactionHash.trim();
       const payload = {
         planId,
         plan_id: planId,
         paymentMethod: method,
         gateway: method,
         paymentGatewayId: selectedMethod?.id,
+        walletAddress,
         amount: numericAmount,
-        transactionId: cleanHash,
-        transaction_id: cleanHash,
-        skipTransactionHash: false,
+        skipTransactionHash: true,
       };
 
       const result = await handler(payload);
@@ -695,8 +674,7 @@ function DepositPage({
         duration_days: deposit.duration_days ?? selectedPlan?.duration_days,
         amount: deposit.amount ?? numericAmount,
         currency: deposit.currency || currency,
-        transaction_id: deposit.transaction_id || cleanHash,
-        transactionHash: cleanHash,
+        transaction_id: deposit.transaction_id || deposit.reference || String(depositId),
         hashSubmitted: true,
       };
       navigate(`/deposit/confirm/${encodeURIComponent(depositId)}`, {
@@ -803,7 +781,6 @@ function DepositPage({
               onChange={(event) => {
                 const nextMethod = event.target.value;
                 setMethod(nextMethod);
-                setTransactionHash("");
                 setCopiedMethodKey("");
                 setFeedback(null);
               }}
@@ -871,7 +848,7 @@ function DepositPage({
                 </div>
               ) : (
                 <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-200">
-                  No wallet address is configured for {method}. Transaction ID entry is disabled until an address is available.
+                  No wallet address is configured for {method}. Choose another payment method or contact support.
                 </p>
               )}
 
@@ -880,26 +857,6 @@ function DepositPage({
                   {selectedMethod.instructions}
                 </p>
               )}
-
-              <label className="block text-sm text-slate-300">
-                Step 2 · Transaction ID / Hash:
-                <input
-                  type="text"
-                  name="transactionHash"
-                  value={transactionHash}
-                  onChange={(event) => setTransactionHash(event.target.value)}
-                  disabled={!hasCopiedAddress}
-                  required
-                  placeholder={
-                    !hasWalletAddress
-                      ? "Unavailable without a wallet address"
-                      : hasCopiedAddress
-                        ? "Paste your transaction ID / hash after sending payment"
-                        : "Copy the wallet address above to unlock"
-                  }
-                  className="mt-2 h-11 w-full rounded-md border border-slate-600 bg-[#0b1220] px-3 font-mono text-sm text-white outline-none placeholder:font-sans placeholder:text-slate-500 focus:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-                />
-              </label>
             </div>
           )}
           <Feedback message={feedback} />
@@ -908,7 +865,7 @@ function DepositPage({
             disabled={
               submitting ||
               plans.length === 0 ||
-              (!isFromBalance && (!hasWalletAddress || !hasCopiedAddress))
+              (!isFromBalance && !hasWalletAddress)
             }
             className="inline-flex min-h-11 items-center justify-center rounded-md bg-emerald-600 px-5 text-sm font-bold uppercase text-slate-950 transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -1169,7 +1126,7 @@ function DepositConfirmationPage({
                 <p className="mt-1 text-sm leading-6 text-slate-400">
                   {isFromBalance
                     ? "Your internal account balance deposit has been recorded. No transaction hash or ID is required."
-                    : "Your deposit details and transaction ID have been recorded. Your deposit will remain pending until an administrator reviews it."}
+                    : "Your deposit details have been recorded. Your deposit will remain pending until an administrator reviews it."}
                 </p>
               </div>
               <div className="flex items-center gap-2.5">
@@ -1188,7 +1145,7 @@ function DepositConfirmationPage({
 
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {[
-                [isFromBalance ? "Reference" : "Reference / Hash", recordedHash || deposit.id || depositId],
+                [isFromBalance ? "Reference" : "Reference", recordedHash || deposit.id || depositId],
                 ["Investment plan", deposit.planName || deposit.plan_name || deposit.plan?.name || "—"],
                 ["Payment method", paymentMethodName],
                 ["Amount", amountLabel],
@@ -1275,10 +1232,10 @@ function DepositConfirmationPage({
               <div className="mt-5 flex flex-col gap-3 rounded-md border border-slate-700/60 bg-[#101827] p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                    Transaction hash submitted
+                    Deposit reference recorded
                   </p>
                   <p className="mt-2 break-all font-mono text-sm text-white">
-                    {recordedHash || "Hash received"}
+                    {recordedHash || "Reference recorded"}
                   </p>
                   <p className="mt-2 text-sm text-amber-300">
                     Awaiting administrator review and approval.
