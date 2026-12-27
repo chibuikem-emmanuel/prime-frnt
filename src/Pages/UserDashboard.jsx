@@ -506,9 +506,9 @@ function DepositPage({
   const externalMethods = paymentMethods.filter(
     (item) => !isAccountBalanceMethod(item.name)
   );
+  const defaultExternalMethod = externalMethods[0]?.name || "";
   const defaultMethod =
-    externalMethods[0]?.name ||
-    (balance > 0 ? ACCOUNT_BALANCE_METHOD : "");
+    defaultExternalMethod || (balance > 0 ? ACCOUNT_BALANCE_METHOD : "");
 
   const [planId, setPlanId] = useState("");
   const [method, setMethod] = useState(defaultMethod);
@@ -538,16 +538,17 @@ function DepositPage({
   const hasCopiedAddress = !isFromBalance && hasWalletAddress && copiedMethodKey === methodKey;
 
   useEffect(() => {
-    const currentIsValid =
+    const isCurrentExternal =
       method &&
-      (isAccountBalanceMethod(method)
-        ? balance > 0
-        : paymentMethods.some((item) => item.name === method));
+      !isAccountBalanceMethod(method) &&
+      externalMethods.some((item) => item.name === method);
+    const isCurrentBalance =
+      method && isAccountBalanceMethod(method) && balance > 0;
 
-    if (!currentIsValid) {
+    if (!isCurrentExternal && !isCurrentBalance) {
       setMethod(defaultMethod);
     }
-  }, [paymentMethods, externalMethods.length, balance, method, defaultMethod]);
+  }, [paymentMethods, externalMethods, balance, method, defaultMethod]);
 
   async function handleCopyWalletAddress() {
     if (!walletAddress) return;
@@ -815,7 +816,7 @@ function DepositPage({
             </select>
             {balance <= 0 && externalMethods.length > 0 && (
               <span className="mt-1 block text-xs text-slate-400">
-                New accounts with a {money(0, currency)} balance can deposit directly using any wallet method above.
+                Accounts with a {money(0, currency)} balance can deposit directly using any external wallet method above.
               </span>
             )}
           </label>
