@@ -36,9 +36,7 @@ function isAccountBalanceMethod(methodName) {
   return (
     normalized === ACCOUNT_BALANCE_METHOD.toLowerCase() ||
     normalized === "account_balance" ||
-    normalized === "balance" ||
-    normalized.startsWith("account balance") ||
-    normalized.includes("balance")
+    normalized === "balance"
   );
 }
 
@@ -510,7 +508,7 @@ function DepositPage({
   );
   const defaultMethod =
     externalMethods[0]?.name ||
-    (balance > 0 ? ACCOUNT_BALANCE_METHOD : paymentMethods[0]?.name || "");
+    (balance > 0 ? ACCOUNT_BALANCE_METHOD : "");
 
   const [planId, setPlanId] = useState("");
   const [method, setMethod] = useState(defaultMethod);
@@ -543,7 +541,7 @@ function DepositPage({
     const currentIsValid =
       method &&
       (isAccountBalanceMethod(method)
-        ? balance > 0 || externalMethods.length === 0
+        ? balance > 0
         : paymentMethods.some((item) => item.name === method));
 
     if (!currentIsValid) {
@@ -654,7 +652,7 @@ function DepositPage({
         paymentGatewayId: selectedMethod?.id,
         walletAddress,
         amount: numericAmount,
-        skipTransactionHash: true,
+        skipTransactionHash: false,
       };
 
       const result = await handler(payload);

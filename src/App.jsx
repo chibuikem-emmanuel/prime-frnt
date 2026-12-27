@@ -57,9 +57,7 @@ function isAccountBalanceSelection(payload) {
   return (
     rawMethod === "account balance" ||
     rawMethod === "account_balance" ||
-    rawMethod === "balance" ||
-    rawMethod.startsWith("account balance") ||
-    rawMethod.includes("balance")
+    rawMethod === "balance"
   );
 }
 

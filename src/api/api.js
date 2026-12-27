@@ -19,9 +19,7 @@ function isAccountBalanceMethod(methodName) {
   return (
     normalized === ACCOUNT_BALANCE_METHOD.toLowerCase() ||
     normalized === "account_balance" ||
-    normalized === "balance" ||
-    normalized.startsWith("account balance") ||
-    normalized.includes("balance")
+    normalized === "balance"
   );
 }
 
